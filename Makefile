@@ -1,7 +1,10 @@
-.PHONY: setup check
+.PHONY: setup check pack-smoke
 
 setup:
 	npm ci
+
+pack-smoke:
+	node scripts/verify-packed-install.mjs
 
 check:
 	@missing=0; for tool in node bash npm; do if ! command -v "$$tool" >/dev/null 2>&1; then echo "missing required tool: $$tool" >&2; missing=1; fi; done; if [ "$$missing" -ne 0 ]; then echo "Setup: install Node.js $$(cat .node-version) (which includes npm), then run make setup." >&2; exit 1; fi
