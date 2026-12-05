@@ -1,6 +1,6 @@
 {
 	"name": "saagar-mcp-kit",
-	"version": "0.1.0",
+	"version": "0.2.0",
 	"description": "Shared toolbelt for baked-corpus MCP servers: Ed25519 manifest signing, HTTP/stdio protocol probes, server.json version parity, Worker CORS helpers, and a wrangler smoke harness.",
 	"type": "module",
 	"license": "MIT",
@@ -16,6 +16,7 @@
 	"files": [
 		"bin",
 		"lib",
+		"CHANGELOG.md",
 		"README.md",
 		"LICENSE"
 	],
