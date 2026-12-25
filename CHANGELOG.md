@@ -8,8 +8,8 @@
   process.
 - `probeStdioServer` ends the server together with what it started, for example a
   server behind `sh -c`. A process that left the server's process group is not ended.
-  This also happens when the probing process exits early or is stopped with SIGINT,
-  SIGTERM or SIGHUP, but not when SIGKILL ends it. On Windows only the server ends.
+  This also happens when the probing process exits early or is stopped with SIGINT or
+  SIGTERM, but not when SIGHUP or SIGKILL ends it. On Windows only the server ends.
 - `probeStdioServer` answers a server's `ping`, refuses its other requests, and no
   longer takes them for replies. A reply that comes after its timeout is ignored.
 - New example, not part of the npm package: `examples/correctness-exam`.

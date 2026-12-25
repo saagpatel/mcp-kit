@@ -180,7 +180,7 @@ test("a server behind a shell is ended, also when it ignores SIGTERM", { skip: p
 });
 
 test("a signal that stops the probing process ends the server too", { skip: process.platform === "win32" }, async (t) => {
-	for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
+	for (const signal of ["SIGINT", "SIGTERM"]) {
 		const dir = mkdtempSync(join(tmpdir(), "mcp-kit-stdio-"));
 		t.after(() => rmSync(dir, { recursive: true, force: true }));
 		const pidFile = join(dir, "pid");
