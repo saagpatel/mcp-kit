@@ -202,7 +202,7 @@ Node 18 support was removed; Node 22 is the minimum supported major version.
 ### Stack
 
 Dependency-free Node.js ESM package. Node.js 22 and newer are supported; the
-repository toolchain is pinned to Node.js 26 and npm 12.2.0.
+repository toolchain is pinned to Node.js 26.11.1 and npm 12.2.0.
 
 ### Known risks
 
