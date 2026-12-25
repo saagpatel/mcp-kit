@@ -92,3 +92,40 @@ test("stdio escalates shutdown for child that ignores SIGTERM", async (t) => {
 	await delay(50);
 	assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
 });
+
+test("collectCallOutcomes keeps the raw reply of a failed call and goes on", async () => {
+	const server = `
+		process.stdin.on("data", (data) => { for (const line of String(data).trim().split("\\n")) {
+			const { id, method, params } = JSON.parse(line);
+			if (id === undefined) continue;
+			const call = { ok: { result: { content: [] } }, tool: { result: { isError: true, content: [] } }, rpc: { error: { code: 1, message: "no" } } };
+			const reply = method === "initialize" ? { result: { serverInfo: { name: "s" } } } : method === "tools/list" ? { result: { tools: [] } } : call[params.name];
+			process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id, ...reply }) + "\\n");
+		} });`;
+	const { callOutcomes, callResults } = await probeStdioServer(process.execPath, ["-e", server], {
+		collectCallOutcomes: true, calls: [{ name: "tool" }, { name: "rpc" }, { name: "ok" }],
+	});
+	assert.equal(callResults, undefined);
+	assert.deepEqual(callOutcomes[0], { result: { isError: true, content: [] } });
+	assert.match(callOutcomes[1].error.message, /JSON-RPC error/);
+	assert.deepEqual(callOutcomes[2], { result: { content: [] } });
+});
+
+test("a request from the server is answered, and a late reply does not spoil the next call", async () => {
+	const server = `
+		const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\\n");
+		let call;
+		process.stdin.on("data", (data) => { for (const line of String(data).trim().split("\\n")) {
+			const { id, method, params, result, error } = JSON.parse(line);
+			if (method === "initialize") send({ id, result: { serverInfo: { name: "s" } } });
+			else if (method === "tools/list") send({ id, result: { tools: [] } });
+			else if (method === "tools/call" && params.name === "slow") setTimeout(() => send({ id, result: { content: ["late"] } }), 700);
+			else if (method === "tools/call") { call = id; send({ id: 4, method: "ping" }); send({ id: "r", method: "roots/list" }); }
+			else if (id === "r") setTimeout(() => send({ id: call, result: { content: [error.code] } }), 300);
+		} });`;
+	const { callOutcomes } = await probeStdioServer(process.execPath, ["-e", server], {
+		collectCallOutcomes: true, timeoutMs: 500, calls: [{ name: "slow" }, { name: "asks" }],
+	});
+	assert.match(callOutcomes[0].error.message, /timed out/);
+	assert.deepEqual(callOutcomes[1], { result: { content: [-32601] } });
+});

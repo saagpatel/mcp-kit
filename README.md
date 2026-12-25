@@ -103,6 +103,11 @@ const { serverInfo, tools, callResults } = await probeStdioServer("node", ["dist
 });
 ```
 
+Set `collectCallOutcomes: true` to keep going after a failed call. The result
+then has `callOutcomes`, one `{ result }` or `{ error }` per call.
+[`examples/correctness-exam`](examples/correctness-exam/README.md) uses it to
+compare a server's answers with known ones.
+
 ### Worker CORS shell
 
 ```ts
