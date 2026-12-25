@@ -80,11 +80,8 @@ function validateRead(read, expected, where) {
 
 /** Whether judging would take an answer, right or wrong, out of this text where the answer belongs. */
 function givesAnswer(text, read, expected) {
-	const place = (read.path ?? []).reduceRight((value, key) => {
-		const holder = typeof key === "number" ? [] : {};
-		holder[key] = value;
-		return holder;
-	}, text);
+	// An object at every level, also for a number: reading looks for own keys and accepts both.
+	const place = (read.path ?? []).reduceRight((value, key) => ({ [key]: value }), text);
 	const reply = read.from === "structured" ? { structuredContent: place }
 		: { content: [{ type: "text", text: read.from === "json" ? JSON.stringify(place) : text }] };
 	try { return sameKind(readAnswer(reply, read), expected, read.all); }
