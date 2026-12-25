@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { once } from "node:events";
+import { spawnSync } from "node:child_process";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -149,42 +148,21 @@ test("aborting ends the probe, before or after the start", async () => {
 	rmSync(dir, { recursive: true });
 });
 
-const gone = (pid) => { try { process.kill(pid, 0); return false; } catch (error) { return error.code === "ESRCH"; } };
-async function waitFor(what, ms = 5000) {
-	for (const end = Date.now() + ms; Date.now() < end; await delay(20)) if (what()) return;
-	assert.fail("took too long");
-}
-
-test("a server behind a shell ends, and one that ignores SIGTERM keeps nobody waiting", { skip: process.platform === "win32" }, async (t) => {
-	for (const mode of ["", "ignore-term"]) {
-		const dir = mkdtempSync(join(tmpdir(), "mcp-kit-stdio-"));
-		t.after(() => rmSync(dir, { recursive: true, force: true }));
-		const pidFile = join(dir, "pid");
-		// Runs in its own process, which must be able to end: nothing may hold it open.
-		const code = `import { probeStdioServer } from ${JSON.stringify(new URL("../lib/stdio-probe.mjs", import.meta.url).href)};
-			await probeStdioServer("sh", ["-c", '"$0" "$1"; true', process.execPath, ${JSON.stringify(ADVERSARIAL)}], { calls: [{ name: "echo" }], timeoutMs: 20000 });
-			console.log("done");`;
-		const runner = spawn(process.execPath, ["--input-type=module", "-e", code], {
-			env: { ...process.env, PROBE_MODE: mode, PROBE_PID_FILE: pidFile }, stdio: ["ignore", "pipe", "ignore"],
-		});
-		const timer = setTimeout(() => runner.kill("SIGKILL"), 20_000);
-		let said = "";
-		runner.stdout.on("data", (data) => { said += data; });
-		const [exitCode] = await once(runner, "close");
-		clearTimeout(timer);
-		const pid = Number(readFileSync(pidFile, "utf8"));
-		t.after(() => { if (!gone(pid)) process.kill(pid, "SIGKILL"); });
-		assert.deepEqual([exitCode, said], [0, "done\n"], mode);
-		if (mode === "") await waitFor(() => gone(pid));
-	}
-});
-
-test("a server that is already gone gets no signal, since its number could be another's", async (t) => {
-	const kill = t.mock.method(process, "kill");
-	const server = `process.stdin.once("data", () => process.exit(0));`;
-	await assert.rejects(probeStdioServer(process.execPath, ["-e", server], { timeoutMs: 20_000 }), /exited early/);
-	assert.equal(kill.mock.callCount(), 0);
-	// The same server is signalled as a group while it still runs.
-	await assert.rejects(probeStdioServer(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { timeoutMs: 100 }), /timed out/);
-	if (process.platform !== "win32") assert.ok(kill.mock.calls.length > 0 && kill.mock.calls.every((call) => call.arguments[0] < -1));
+test("a server behind a shell does not keep the probing program waiting", { skip: process.platform === "win32" }, (t) => {
+	const dir = mkdtempSync(join(tmpdir(), "mcp-kit-stdio-"));
+	t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 3 }));
+	const ended = join(dir, "ended");
+	// Ignores that its input closes, and ends by itself after some seconds.
+	const server = `
+		setTimeout(() => { try { require("node:fs").writeFileSync(process.argv[1], ""); } catch {} process.exit(0); }, 8000);
+		require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => {
+			const { id, method } = JSON.parse(line);
+			const result = method === "initialize" ? { serverInfo: { name: "s" } } : { tools: [] };
+			if (id !== undefined) console.log(JSON.stringify({ jsonrpc: "2.0", id, result }));
+		});`;
+	const code = `import { probeStdioServer } from ${JSON.stringify(new URL("../lib/stdio-probe.mjs", import.meta.url).href)};
+		await probeStdioServer("sh", ["-c", '"$0" -e "$1" "$2"; true', process.execPath, ${JSON.stringify(server)}, ${JSON.stringify(ended)}], { timeoutMs: 7000 });
+		console.log("done");`;
+	const runner = spawnSync(process.execPath, ["--input-type=module", "-e", code], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 30_000 });
+	assert.deepEqual([runner.status, runner.stdout, existsSync(ended)], [0, "done\n", false]);
 });

@@ -5,12 +5,10 @@
 - `probeStdioServer` accepts `collectCallOutcomes: true`. It keeps the raw reply
   of a tool call that reports an error, and does not stop at the first failure.
 - `probeStdioServer` accepts an `AbortSignal` as `signal`. Aborting ends the server
-  process.
-- `probeStdioServer` starts each server in its own process group and signals the whole
-  group, so a server behind `sh -c` ends too. A process that outlives the server, for
-  example because it ignores SIGTERM, is not ended, but no longer keeps the probing
-  program from ending. Ctrl-C in a terminal no longer reaches the server directly: when
-  it ends the probing program at once, the server only sees that its input closes.
+  process. A server also ends when the probing process exits early,
+  but not when a signal kills it directly.
+- `probeStdioServer` no longer hangs on a server behind a shell. Such a server gets its
+  input closed. One that ignores that can stay.
 - `probeStdioServer` answers a server's `ping`, refuses its other requests, and no
   longer takes them for replies. A reply that comes after its timeout is ignored.
 - New example, not part of the npm package: `examples/correctness-exam`.
