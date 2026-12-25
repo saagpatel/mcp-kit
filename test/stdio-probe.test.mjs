@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -145,4 +146,23 @@ test("aborting ends the probe, before or after the start", async () => {
 	await delay(200);
 	assert.equal(existsSync(started), false);
 	rmSync(dir, { recursive: true });
+});
+
+test("a server behind a shell does not keep the probing program waiting", { skip: process.platform === "win32" }, (t) => {
+	const dir = mkdtempSync(join(tmpdir(), "mcp-kit-stdio-"));
+	t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 3 }));
+	const ended = join(dir, "ended");
+	// Ignores that its input closes, and ends by itself after some seconds.
+	const server = `
+		setTimeout(() => { try { require("node:fs").writeFileSync(process.argv[1], ""); } catch {} process.exit(0); }, 8000);
+		require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => {
+			const { id, method } = JSON.parse(line);
+			const result = method === "initialize" ? { serverInfo: { name: "s" } } : { tools: [] };
+			if (id !== undefined) console.log(JSON.stringify({ jsonrpc: "2.0", id, result }));
+		});`;
+	const code = `import { probeStdioServer } from ${JSON.stringify(new URL("../lib/stdio-probe.mjs", import.meta.url).href)};
+		await probeStdioServer("sh", ["-c", '"$0" -e "$1" "$2"; true', process.execPath, ${JSON.stringify(server)}, ${JSON.stringify(ended)}], { timeoutMs: 7000 });
+		console.log("done");`;
+	const runner = spawnSync(process.execPath, ["--input-type=module", "-e", code], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 30_000 });
+	assert.deepEqual([runner.status, runner.stdout, existsSync(ended)], [0, "done\n", false]);
 });
