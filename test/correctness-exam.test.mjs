@@ -167,13 +167,17 @@ test("validateQuestions refuses questions that could not be judged fairly", () =
 		[{ expected: 14, read: { from: "text" } }, /never give/], [{ expected: "14", read: { from: "text", pattern: "^(.*)$", as: "number" } }, /never give/],
 		[{ expected: 14, read: { from: "text", pattern: "(\\d+)", all: true, whole: "^.*$" } }, /never give/], [{ expected: "a", read: { from: "text", pattern: "^a$" } }, /needs a group/],
 		[{ expected: 14, read: { from: "text", pattern: "(\\d+)", as: "number" } }, /whole text/],
-		[{ expected: 0.005, tolerance: { kind: "absolute", value: 0.01 } }, /too wide/], [{ expected: 100, tolerance: { kind: "absolute", value: 0.06 } }, /tolerance must be/], [{ expected: 2 ** 53 + 2 }, /compared exactly/],
+		[{ expected: 0.005, tolerance: { kind: "absolute", value: 0.01 } }, /too wide/], [{ expected: 100, tolerance: { kind: "absolute", value: 0.06 } }, /tolerance must be/],
+		...[undefined, "", " ", true].map((source) => [{ expected: 100, tolerance: { kind: "absolute", value: 0.05, source } }, /tolerance.source/]), [{ expected: 2 ** 53 + 2 }, /compared exactly/],
 		[{ arguments: undefined }, /arguments are required/], [{ id: "" }, /present and unique/],
 	]) assert.throws(() => validateQuestions(fileWith(change)), message, JSON.stringify(change));
 	for (const [file, message] of [
 		[fileWith({ id: "a" }, { id: "a" }), /unique/], [{ ...fileWith({}), questions: [] }, /non-empty/], [{ ...fileWith({}), version: "" }, /version is required/],
 	]) assert.throws(() => validateQuestions(file), message);
 	validateQuestions(load("network-questions.json"));
+	for (const tolerance of [{ value: 0.05, source: "README: one decimal" }, { value: 0.01 }]) {
+		validateQuestions(fileWith({ expected: 100, tolerance: { kind: "absolute", ...tolerance } }));
+	}
 });
 
 test("the command line writes results and says when nothing was tested", async (t) => {
