@@ -81,7 +81,7 @@ export async function runExam(file, { image, command, timeoutMs = 30_000, signal
 		results.push({
 			id: question.id, server: file.server, version: file.version, tool: question.tool, arguments: question.arguments,
 			expected: question.expected ?? null, tolerance: question.tolerance ?? null,
-			sources: question.sources ?? [], rule: question.rule, ...await ask(question),
+			sources: question.sources ?? [], rule: question.rule, read: question.read ?? null, ...await ask(question),
 		});
 	}
 	return {

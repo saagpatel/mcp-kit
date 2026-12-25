@@ -25,6 +25,7 @@ test("the exam catches the planted wrong answer and nothing else", async () => {
 	const wrong = report.results[1];
 	assert.deepEqual([wrong.id, wrong.answer, wrong.expected, wrong.version, wrong.sources.length], ["leap-1900", true, false, "1.0.0", 2]);
 	assert.deepEqual(wrong.raw_reply.structuredContent, { leap: true });
+	assert.deepEqual(report.results.map(({ read }) => read), load("homemade-questions.json").questions.map(({ read }) => read ?? null));
 	assert.equal(report.run.network, "not restricted");
 	assert.deepEqual(report.reported_by_server, { name: "homemade", version: "1.0.0" });
 });
