@@ -103,6 +103,14 @@ const { serverInfo, tools, callResults } = await probeStdioServer("node", ["dist
 });
 ```
 
+At the end the server's process group gets SIGTERM, and SIGKILL if the server itself
+still runs 300 ms later. This also reaches a server behind a shell. A child that ignores
+SIGTERM and outlives the server is left running.
+
+The package installs no signal handlers. When Ctrl-C ends your program, a server sees
+that its input closes, and most servers stop then. To end servers yourself, pass an
+`AbortSignal` as `signal` and abort it in your own handler.
+
 Set `collectCallOutcomes: true` to keep going after a failed call. The result
 then has `callOutcomes`, one `{ result }` or `{ error }` per call.
 [`examples/correctness-exam`](examples/correctness-exam/README.md) uses it to

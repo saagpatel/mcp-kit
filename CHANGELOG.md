@@ -6,10 +6,11 @@
   of a tool call that reports an error, and does not stop at the first failure.
 - `probeStdioServer` accepts an `AbortSignal` as `signal`. Aborting ends the server
   process.
-- `probeStdioServer` ends the server together with what it started, for example a
-  server behind `sh -c`. A process that left the server's process group is not ended.
-  This also happens when the probing process exits early or is stopped with SIGINT or
-  SIGTERM, but not when SIGHUP or SIGKILL ends it. On Windows only the server ends.
+- `probeStdioServer` starts each server in its own process group and signals the whole
+  group, so a server behind `sh -c` ends too. A process that outlives the server, for
+  example because it ignores SIGTERM, is not ended, but no longer keeps the probing
+  program from ending. Ctrl-C in a terminal no longer reaches the server directly: when
+  it ends the probing program at once, the server only sees that its input closes.
 - `probeStdioServer` answers a server's `ping`, refuses its other requests, and no
   longer takes them for replies. A reply that comes after its timeout is ignored.
 - New example, not part of the npm package: `examples/correctness-exam`.

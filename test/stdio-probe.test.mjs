@@ -155,19 +155,19 @@ async function waitFor(what, ms = 5000) {
 	assert.fail("took too long");
 }
 
-test("a server behind a shell is ended, also when it ignores SIGTERM", { skip: process.platform === "win32" }, async (t) => {
+test("a server behind a shell ends, and one that ignores SIGTERM keeps nobody waiting", { skip: process.platform === "win32" }, async (t) => {
 	for (const mode of ["", "ignore-term"]) {
 		const dir = mkdtempSync(join(tmpdir(), "mcp-kit-stdio-"));
 		t.after(() => rmSync(dir, { recursive: true, force: true }));
 		const pidFile = join(dir, "pid");
 		// Runs in its own process, which must be able to end: nothing may hold it open.
 		const code = `import { probeStdioServer } from ${JSON.stringify(new URL("../lib/stdio-probe.mjs", import.meta.url).href)};
-			await probeStdioServer("sh", ["-c", '"$0" "$1"; true', process.execPath, ${JSON.stringify(ADVERSARIAL)}], { calls: [{ name: "echo" }] });
+			await probeStdioServer("sh", ["-c", '"$0" "$1"; true', process.execPath, ${JSON.stringify(ADVERSARIAL)}], { calls: [{ name: "echo" }], timeoutMs: 20000 });
 			console.log("done");`;
 		const runner = spawn(process.execPath, ["--input-type=module", "-e", code], {
-			env: { ...process.env, PROBE_MODE: mode, PROBE_PID_FILE: pidFile }, stdio: ["ignore", "pipe", "inherit"],
+			env: { ...process.env, PROBE_MODE: mode, PROBE_PID_FILE: pidFile }, stdio: ["ignore", "pipe", "ignore"],
 		});
-		const timer = setTimeout(() => runner.kill("SIGKILL"), 10_000);
+		const timer = setTimeout(() => runner.kill("SIGKILL"), 20_000);
 		let said = "";
 		runner.stdout.on("data", (data) => { said += data; });
 		const [exitCode] = await once(runner, "close");
@@ -175,24 +175,16 @@ test("a server behind a shell is ended, also when it ignores SIGTERM", { skip: p
 		const pid = Number(readFileSync(pidFile, "utf8"));
 		t.after(() => { if (!gone(pid)) process.kill(pid, "SIGKILL"); });
 		assert.deepEqual([exitCode, said], [0, "done\n"], mode);
-		await waitFor(() => gone(pid));
+		if (mode === "") await waitFor(() => gone(pid));
 	}
 });
 
-test("a signal that stops the probing process ends the server too", { skip: process.platform === "win32" }, async (t) => {
-	for (const signal of ["SIGINT", "SIGTERM"]) {
-		const dir = mkdtempSync(join(tmpdir(), "mcp-kit-stdio-"));
-		t.after(() => rmSync(dir, { recursive: true, force: true }));
-		const pidFile = join(dir, "pid");
-		const server = `require("node:fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setInterval(() => {}, 1000);`;
-		const code = `import { probeStdioServer } from ${JSON.stringify(new URL("../lib/stdio-probe.mjs", import.meta.url).href)};
-			await probeStdioServer(process.execPath, ["-e", ${JSON.stringify(server)}], { timeoutMs: 60000 });`;
-		const runner = spawn(process.execPath, ["--input-type=module", "-e", code], { stdio: "ignore" });
-		await waitFor(() => existsSync(pidFile) && readFileSync(pidFile, "utf8") !== "");
-		const pid = Number(readFileSync(pidFile, "utf8"));
-		t.after(() => { if (!gone(pid)) process.kill(pid, "SIGKILL"); });
-		runner.kill(signal);
-		assert.deepEqual(await once(runner, "exit"), [null, signal]);
-		await waitFor(() => gone(pid));
-	}
+test("a server that is already gone gets no signal, since its number could be another's", async (t) => {
+	const kill = t.mock.method(process, "kill");
+	const server = `process.stdin.once("data", () => process.exit(0));`;
+	await assert.rejects(probeStdioServer(process.execPath, ["-e", server], { timeoutMs: 20_000 }), /exited early/);
+	assert.equal(kill.mock.callCount(), 0);
+	// The same server is signalled as a group while it still runs.
+	await assert.rejects(probeStdioServer(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { timeoutMs: 100 }), /timed out/);
+	if (process.platform !== "win32") assert.ok(kill.mock.calls.length > 0 && kill.mock.calls.every((call) => call.arguments[0] < -1));
 });
