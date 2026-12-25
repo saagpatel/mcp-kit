@@ -4,6 +4,8 @@ import { randomUUID } from "node:crypto";
 export const VERDICTS = ["right", "wrong", "thrown out", "no answer", "not tested"];
 // A wider tolerance could hide a wrong answer, so a questions file cannot ask for one.
 const MAX_TOLERANCE = { relative: 1e-6, absolute: 0.01 };
+// Replies that are no answer. A form that lets one of them through would call it wrong.
+const NO_ANSWERS = ["Error: service unavailable", "Internal error", "unknown"];
 const NUMBER = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;
 
 const isText = (value) => typeof value === "string" && value.trim() !== "";
@@ -42,6 +44,7 @@ function validateRead(read, expected, where) {
 		throw new Error(`${where}: read.as can only be "number", without read.all`);
 	}
 	const { path: at, pattern: declined } = read.declined ?? { path: ["-"], pattern: "-" };
+	if (read.declined !== undefined && read.from === "text") throw new Error(`${where}: read.declined needs structured or json`);
 	if (!Array.isArray(at) || at.length === 0 || !isText(declined)) throw new Error(`${where}: read.declined needs a path and a pattern`);
 	for (const pattern of [read.pattern ?? "()", read.whole ?? "^$", declined]) {
 		if (!isText(pattern)) throw new Error(`${where}: patterns must be text`);
@@ -58,6 +61,9 @@ function validateRead(read, expected, where) {
 		: read.as === "number" ? typeof expected === "number"
 			: read.pattern !== undefined ? isText(expected) && expected === expected.trim() : read.from !== "text";
 	if (!possible) throw new Error(`${where}: read can never give the expected kind of answer`);
+	const form = read.all ? read.whole : read.pattern;
+	const loose = form && NO_ANSWERS.find((text) => new RegExp(form, "u").exec(text)?.[0].length === text.length);
+	if (loose) throw new Error(`${where}: the pattern would take "${loose}" for an answer`);
 }
 
 /** Refuse a questions file that could not be judged fairly. */

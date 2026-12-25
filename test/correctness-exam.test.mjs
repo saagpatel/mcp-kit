@@ -161,6 +161,9 @@ test("validateQuestions refuses questions that could not be judged fairly", () =
 		[{ expected: 1, tolerance: { kind: "absolute", value: true } }, /tolerance must be/], [{ expected: 1, tolerance: { kind: "absolute" } }, /tolerance must be/],
 		[{ read: undefined }, /read.from/], [{ read: { from: "text", path: ["a"] } }, /read.path/], [{ read: { from: "text", all: true, pattern: "(a)" } }, /read.all/],
 		[{ expected: "a", read: { from: "text" } }, /needs read.pattern/], [{ expected: "a", read: LEAP.read }, /needs read.pattern/], [{ read: { ...LEAP.read, declined: {} } }, /read.declined/],
+		[{ expected: 14, read: { from: "text", as: "number", declined: { path: ["a"], pattern: "b" } } }, /declined needs structured/],
+		[{ expected: "a", read: { from: "text", pattern: "^(.+)$" } }, /service unavailable/], [{ expected: "a", read: { ...LEAP.read, pattern: "^(\\w+)$" } }, /"unknown"/],
+		[{ expected: [["a"]], read: { from: "text", pattern: "(a)", all: true, whole: "^[^]*$" } }, /service unavailable/],
 		[{ expected: 14, read: { from: "text" } }, /never give/], [{ expected: "14", read: { from: "text", pattern: "^(.*)$", as: "number" } }, /never give/],
 		[{ expected: 14, read: { from: "text", pattern: "(\\d+)", all: true, whole: "^.*$" } }, /never give/], [{ expected: "a", read: { from: "text", pattern: "^a$" } }, /needs a group/],
 		[{ expected: 14, read: { from: "text", pattern: "(\\d+)", as: "number" } }, /whole text/],
@@ -240,8 +243,45 @@ test("with an image, every question gets its own container, and each is removed"
 	assert.equal(log().at(-1)[0], "rm");
 	assert.equal(existsSync(out), false);
 
+	// A second signal does not wait for a container that Docker will not remove, but names it.
+	const stuck = start(hanging, { RM_SAYS: "stuck" });
+	let said = "";
+	stuck.child.stderr.on("data", (chunk) => { said += chunk; });
+	while (!log().some((call) => call[0] === "run")) await delay(20);
+	stuck.child.kill("SIGINT");
+	while (!log().some((call) => call[0] === "rm")) await delay(20);
+	stuck.child.kill("SIGINT");
+	assert.equal(await stuck.code, 130);
+	assert.ok(said.includes(`stopped without removing container ${log().find((call) => call[0] === "rm")[2]}`), said);
+
 	// An image of something else is refused before any question.
 	writeFileSync(label, "npm:other@1.0.0\n");
 	assert.equal(await start(path("homemade-questions.json")).code, 2);
 	assert.equal(log().some((call) => call[0] === "run"), false);
+});
+
+test("stopping the runner ends a server that was started directly", async (t) => {
+	const dir = mkdtempSync(join(tmpdir(), "mcp-kit-exam-"));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	const questions = join(dir, "hang.json");
+	writeFileSync(questions, JSON.stringify(fileWith({ tool: "hang" }, {})));
+	// Writes its process number, ignores a closed input, and never answers the question.
+	const server = `
+		require("node:fs").appendFileSync(${JSON.stringify(join(dir, "pids"))}, process.pid + "\\n");
+		setInterval(() => {}, 1000);
+		require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => {
+			const { id, method } = JSON.parse(line);
+			const result = { initialize: { serverInfo: { name: "s" } }, "tools/list": { tools: [{ name: "hang" }] } }[method];
+			if (result) console.log(JSON.stringify({ jsonrpc: "2.0", id, result }));
+			if (method === "tools/call") require("node:fs").writeFileSync(${JSON.stringify(join(dir, "asked"))}, "");
+		});`;
+	const child = execFile(process.execPath, [path("run.mjs"), "--questions", questions, "--out", join(dir, "out.json"), "--", process.execPath, "-e", server]);
+	const code = new Promise((resolve) => child.once("exit", resolve));
+	while (!existsSync(join(dir, "asked"))) await delay(20);
+	child.kill("SIGINT");
+	assert.equal(await code, 130);
+	const pids = readFileSync(join(dir, "pids"), "utf8").trim().split("\n");
+	assert.equal(pids.length, 1);
+	assert.throws(() => process.kill(Number(pids[0]), 0), { code: "ESRCH" });
+	assert.equal(existsSync(join(dir, "out.json")), false);
 });
