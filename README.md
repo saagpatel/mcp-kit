@@ -103,6 +103,10 @@ const { serverInfo, tools, callResults } = await probeStdioServer("node", ["dist
 });
 ```
 
+Only the process that you start is ended. A server behind a shell gets its input
+closed, which ends an ordinary one. One that ignores that can stay, so start a server
+directly, or with `exec node server.mjs` in the shell.
+
 Set `collectCallOutcomes: true` to keep going after a failed call. The result
 then has `callOutcomes`, one `{ result }` or `{ error }` per call.
 [`examples/correctness-exam`](examples/correctness-exam/README.md) uses it to

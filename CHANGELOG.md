@@ -7,6 +7,8 @@
 - `probeStdioServer` accepts an `AbortSignal` as `signal`. Aborting ends the server
   process. A server also ends when the probing process exits early,
   but not when a signal kills it directly.
+- `probeStdioServer` no longer hangs on a server behind a shell. Such a server gets its
+  input closed. One that ignores that can stay.
 - `probeStdioServer` answers a server's `ping`, refuses its other requests, and no
   longer takes them for replies. A reply that comes after its timeout is ignored.
 - New example, not part of the npm package: `examples/correctness-exam`.
