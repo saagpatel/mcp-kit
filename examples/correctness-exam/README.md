@@ -60,7 +60,8 @@ independent. That is the author's job.
   Only for `structured` and `json`.
 
 Tolerances are `exact`, `relative` (at most 1e-6) or `absolute` (at most 0.05, and
-at most a hundredth of the expected number).
+at most a hundredth of the expected number). A tolerance above 0.01
+needs `tolerance.source`: where the server documents that precision.
 
 The exit code is 0 when the exam ran, whatever the verdicts, 2 for bad input, 3
 when no question counts as asked, and 4 when a container could not be removed.

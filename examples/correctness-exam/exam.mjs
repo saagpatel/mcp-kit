@@ -4,6 +4,8 @@ import { randomUUID } from "node:crypto";
 export const VERDICTS = ["right", "wrong", "thrown out", "no answer", "not tested"];
 // A wider tolerance could hide a wrong answer, so a questions file cannot ask for one.
 const MAX_TOLERANCE = { relative: 1e-6, absolute: 0.05 };
+// Anything wider must name where the server documents that precision.
+const SOURCE_ABOVE = 0.01;
 // Replies that are no answer. A form that lets one of them through would call it wrong.
 const NO_ANSWERS = ["Error: service unavailable", "Internal error", "unknown"];
 const NUMBER = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;
@@ -86,10 +88,11 @@ export function validateQuestions(file) {
 		}
 		const sources = question.sources;
 		if (!Array.isArray(sources) || !sources.every(isText) || new Set(sources).size < 2) throw new Error(`${where}: two different sources are required`);
-		const { kind, value } = question.tolerance ?? {};
+		const { kind, value, source } = question.tolerance ?? {};
 		if (kind !== "exact" && !(Object.hasOwn(MAX_TOLERANCE, kind ?? "") && typeof value === "number" && value > 0 && value <= MAX_TOLERANCE[kind])) {
 			throw new Error(`${where}: tolerance must be exact, relative up to ${MAX_TOLERANCE.relative} or absolute up to ${MAX_TOLERANCE.absolute}`);
 		}
+		if (value > SOURCE_ABOVE && !isText(source)) throw new Error(`${where}: a tolerance above ${SOURCE_ABOVE} must say in tolerance.source where the server documents it`);
 		assertComparable(question.expected, kind === "exact", where);
 		if (kind === "relative" && [question.expected].flat(Infinity).includes(0)) throw new Error(`${where}: a relative tolerance cannot judge an expected 0`);
 		if (kind === "absolute") assertAbsoluteFits(question.expected, value, where);
