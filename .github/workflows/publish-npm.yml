@@ -52,8 +52,8 @@ jobs:
         run: |
           rm -rf node_modules dist
           npm ci --ignore-scripts --no-audit --no-fund
-          mkdir -p ../dist-npm
-          npm pack --pack-destination ../dist-npm
+          mkdir -p dist-npm
+          npm pack --pack-destination dist-npm
 
       - name: Reproducible-build check (rebuild from a fresh clone, compare SHA-256)
         run: |
