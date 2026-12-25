@@ -38,6 +38,10 @@ that second step, a machine that is offline would pass too.
 A wrong verdict is a reason to check by hand. It is not proof of a fault: the
 question can be wrong too.
 
+Each result repeats what was asked: the arguments, the expected answer, the tolerance, the
+sources, the rule and `read`, the way the answer was taken out of the reply. So a later
+change of the questions file can be noticed.
+
 ## Questions file
 
 See `homemade-questions.json`. Each question names the tool, its arguments, where
