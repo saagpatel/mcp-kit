@@ -78,9 +78,16 @@ function validateRead(read, expected, where) {
 	if (loose !== undefined) throw new Error(`${where}: the pattern would take "${loose}" for an answer`);
 }
 
-/** Whether judging would take an answer, right or wrong, out of this text. */
-function givesAnswer(text, { pattern, whole, all, as }, expected) {
-	try { return sameKind(readAnswer({ content: [{ type: "text", text }] }, { from: "text", pattern, whole, all, as }), expected, all); }
+/** Whether judging would take an answer, right or wrong, out of this text where the answer belongs. */
+function givesAnswer(text, read, expected) {
+	const place = (read.path ?? []).reduceRight((value, key) => {
+		const holder = typeof key === "number" ? [] : {};
+		holder[key] = value;
+		return holder;
+	}, text);
+	const reply = read.from === "structured" ? { structuredContent: place }
+		: { content: [{ type: "text", text: read.from === "json" ? JSON.stringify(place) : text }] };
+	try { return sameKind(readAnswer(reply, read), expected, read.all); }
 	catch { return false; }
 }
 

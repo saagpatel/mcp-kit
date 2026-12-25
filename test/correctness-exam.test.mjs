@@ -184,6 +184,13 @@ test("validateQuestions refuses questions that could not be judged fairly", () =
 	// Matching an error is fine when no answer comes out of it.
 	validateQuestions(fileWith({ expected: 14, read: { from: "text", as: "number", pattern: "^(?:Value: (\\d+)|Error: cannot use \\d+)$" } }));
 	validateQuestions(fileWith({ expected: 14, read: { from: "text", as: "number", pattern: "^(\\d+|Error: cannot use \\d+)$" } }));
+	// The same field says that there is no answer, and it is read first.
+	const loose = "^.*?(\\d+).*$";
+	for (const from of ["structured", "json"]) {
+		const read = { from, path: ["results", 0, "value"], pattern: loose, as: "number" };
+		assert.throws(() => validateQuestions(fileWith({ expected: 14, read })), /would take "Error 14/, from);
+		validateQuestions(fileWith({ expected: 14, read: { ...read, declined: { path: read.path, pattern: "[Ee]rror|not supported|cannot|unknown" } } }));
+	}
 	validateQuestions(fileWith({ expected: "Invalid", read: { from: "text", pattern: "^(Valid|Invalid)(?:: .+)?$" } }));
 	for (const tolerance of [{ value: 0.05, source: "README: one decimal" }, { value: 0.01 }]) {
 		validateQuestions(fileWith({ expected: 100, tolerance: { kind: "absolute", ...tolerance } }));
