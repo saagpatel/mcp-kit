@@ -36,9 +36,8 @@ that second step, a machine that is offline would pass too.
 | not tested | The server did not get ready, or its tool list lacks the tool. | no |
 
 The first reply to a call counts. What a server writes after it, or a crash after it, isn't
-judged. A line that is not JSON, or a reply with an id that was never used, makes it "no
-answer" when it comes before the answer. A late reply to a call that already timed out is
-ignored.
+judged. A line that is not JSON, or a reply with another id, makes it "no answer" when it
+comes before the answer. Only a late reply to a call that already timed out is ignored.
 
 A wrong verdict is a reason to check by hand. It is not proof of a fault: the
 question can be wrong too.
