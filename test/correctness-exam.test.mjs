@@ -180,6 +180,9 @@ test("validateQuestions refuses questions that could not be judged fairly", () =
 	]) assert.throws(() => validateQuestions(file), message);
 	validateQuestions(load("network-questions.json"));
 	validateQuestions(fileWith({ expected: 14, read: { from: "text", as: "number", pattern: "^(?:about )?(\\d+) km$" } }));
+	// Matching an error is fine when no answer comes out of it.
+	validateQuestions(fileWith({ expected: 14, read: { from: "text", as: "number", pattern: "^(?:Value: (\\d+)|Error: cannot use \\d+)$" } }));
+	validateQuestions(fileWith({ expected: 14, read: { from: "text", as: "number", pattern: "^(\\d+|Error: cannot use \\d+)$" } }));
 	validateQuestions(fileWith({ expected: "Invalid", read: { from: "text", pattern: "^(Valid|Invalid)(?:: .+)?$" } }));
 	for (const tolerance of [{ value: 0.05, source: "README: one decimal" }, { value: 0.01 }]) {
 		validateQuestions(fileWith({ expected: 100, tolerance: { kind: "absolute", ...tolerance } }));

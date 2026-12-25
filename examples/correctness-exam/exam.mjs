@@ -71,11 +71,17 @@ function validateRead(read, expected, where) {
 		: read.as === "number" ? typeof expected === "number"
 			: read.pattern !== undefined ? isText(expected) && expected === expected.trim() : read.from !== "text";
 	if (!possible) throw new Error(`${where}: read can never give the expected kind of answer`);
-	const form = read.all ? read.whole : read.pattern;
-	const tail = /\)([\w %/]+)\$$/.exec(form ?? "")?.[1] ?? "";
+	if (read.pattern === undefined) return;
+	const tail = /\)([\w %/]+)\$$/.exec(read.all ? read.whole : read.pattern)?.[1] ?? "";
 	const answers = [expected].flat(Infinity).flatMap((part) => typeof part === "number" ? [String(part), ...[1, 2, 3].map((digits) => part.toFixed(digits))] : [String(part)]);
-	const loose = form && [...NO_ANSWERS, ...answers.flatMap((answer) => errorsAround(answer, tail))].find((text) => new RegExp(form, "u").exec(text)?.[0].length === text.length);
-	if (loose) throw new Error(`${where}: the pattern would take "${loose}" for an answer`);
+	const loose = [...NO_ANSWERS, ...answers.flatMap((answer) => errorsAround(answer, tail))].find((text) => givesAnswer(text, read, expected));
+	if (loose !== undefined) throw new Error(`${where}: the pattern would take "${loose}" for an answer`);
+}
+
+/** Whether judging would take an answer, right or wrong, out of this text. */
+function givesAnswer(text, { pattern, whole, all, as }, expected) {
+	try { return sameKind(readAnswer({ content: [{ type: "text", text }] }, { from: "text", pattern, whole, all, as }), expected, all); }
+	catch { return false; }
 }
 
 /** Refuse a questions file that could not be judged fairly. */
