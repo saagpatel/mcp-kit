@@ -35,6 +35,10 @@ that second step, a machine that is offline would pass too.
 | thrown out | The server's own rule is fair, or the question is unclear. It is never sent. | no |
 | not tested | The server did not get ready, or its tool list lacks the tool. | no |
 
+The first reply to a call counts. What a server writes after it, or a crash after it, isn't
+judged. A line that is not JSON, or a reply with another id, makes it "no answer" when it
+comes before the answer.
+
 A wrong verdict is a reason to check by hand. It is not proof of a fault: the
 question can be wrong too.
 
