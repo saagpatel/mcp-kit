@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `probeStdioServer` accepts `collectCallOutcomes: true`. It keeps the raw reply
+  of a tool call that reports an error, and does not stop at the first failure.
+- New example, not part of the npm package: `examples/correctness-exam`.
+
 ## 0.2.1
 
 - Verification without an independent publisher key fails closed. This began in

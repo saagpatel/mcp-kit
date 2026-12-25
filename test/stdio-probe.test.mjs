@@ -92,3 +92,21 @@ test("stdio escalates shutdown for child that ignores SIGTERM", async (t) => {
 	await delay(50);
 	assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
 });
+
+test("collectCallOutcomes keeps the raw reply of a failed call and goes on", async () => {
+	const server = `
+		process.stdin.on("data", (data) => { for (const line of String(data).trim().split("\\n")) {
+			const { id, method, params } = JSON.parse(line);
+			if (id === undefined) continue;
+			const call = { ok: { result: { content: [] } }, tool: { result: { isError: true, content: [] } }, rpc: { error: { code: 1, message: "no" } } };
+			const reply = method === "initialize" ? { result: { serverInfo: { name: "s" } } } : method === "tools/list" ? { result: { tools: [] } } : call[params.name];
+			process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id, ...reply }) + "\\n");
+		} });`;
+	const { callOutcomes, callResults } = await probeStdioServer(process.execPath, ["-e", server], {
+		collectCallOutcomes: true, calls: [{ name: "tool" }, { name: "rpc" }, { name: "ok" }],
+	});
+	assert.equal(callResults, undefined);
+	assert.deepEqual(callOutcomes[0], { result: { isError: true, content: [] } });
+	assert.match(callOutcomes[1].error.message, /JSON-RPC error/);
+	assert.deepEqual(callOutcomes[2], { result: { content: [] } });
+});
