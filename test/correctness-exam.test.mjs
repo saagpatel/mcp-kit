@@ -25,6 +25,7 @@ test("the exam catches the planted wrong answer and nothing else", async () => {
 	const wrong = report.results[1];
 	assert.deepEqual([wrong.id, wrong.answer, wrong.expected, wrong.version, wrong.sources.length], ["leap-1900", true, false, "1.0.0", 2]);
 	assert.deepEqual(wrong.raw_reply.structuredContent, { leap: true });
+	assert.deepEqual(report.results.map(({ read }) => read), load("homemade-questions.json").questions.map(({ read }) => read ?? null));
 	assert.equal(report.run.network, "not restricted");
 	assert.deepEqual(report.reported_by_server, { name: "homemade", version: "1.0.0" });
 });
@@ -164,6 +165,10 @@ test("validateQuestions refuses questions that could not be judged fairly", () =
 		[{ expected: 14, read: { from: "text", as: "number", declined: { path: ["a"], pattern: "b" } } }, /declined needs structured/],
 		[{ expected: "a", read: { from: "text", pattern: "^(.+)$" } }, /service unavailable/], [{ expected: "a", read: { ...LEAP.read, pattern: "^(\\w+)$" } }, /"unknown"/],
 		[{ expected: [["a"]], read: { from: "text", pattern: "(a)", all: true, whole: "^[^]*$" } }, /service unavailable/],
+		// These find the expected answer inside an error text.
+		...["^.*?(\\d+).*$", "^\\D*(\\d+)$", "^(\\d+).*$", "^\\D*(\\d+) km$", "^\\D*(\\d+)\\.$", "^\\D*(\\d+) km\\.$", "^\\D*(\\d+) °C$", "^.*?(\\d+\\.\\d\\d).*$"].map((pattern) => [{ expected: 14, read: { from: "text", as: "number", pattern } }, /would take "[^"]*14/]),
+		[{ expected: "2024-02-29", read: { from: "text", pattern: "^[^]*?(\\d{4}-\\d\\d-\\d\\d)[^]*$" } }, /would take "Error 2024-02-29/],
+		[{ expected: [["a", "1"]], read: { from: "text", pattern: "(\\w)@(\\d)", all: true, whole: "^\\D*\\d.*$" } }, /would take "Error 1/],
 		[{ expected: 14, read: { from: "text" } }, /never give/], [{ expected: "14", read: { from: "text", pattern: "^(.*)$", as: "number" } }, /never give/],
 		[{ expected: 14, read: { from: "text", pattern: "(\\d+)", all: true, whole: "^.*$" } }, /never give/], [{ expected: "a", read: { from: "text", pattern: "^a$" } }, /needs a group/],
 		[{ expected: 14, read: { from: "text", pattern: "(\\d+)", as: "number" } }, /whole text/],
@@ -175,9 +180,38 @@ test("validateQuestions refuses questions that could not be judged fairly", () =
 		[fileWith({ id: "a" }, { id: "a" }), /unique/], [{ ...fileWith({}), questions: [] }, /non-empty/], [{ ...fileWith({}), version: "" }, /version is required/],
 	]) assert.throws(() => validateQuestions(file), message);
 	validateQuestions(load("network-questions.json"));
+	validateQuestions(fileWith({ expected: 14, read: { from: "text", as: "number", pattern: "^(?:about )?(\\d+) km$" } }));
+	// Matching an error is fine when no answer comes out of it.
+	validateQuestions(fileWith({ expected: 14, read: { from: "text", as: "number", pattern: "^(?:Value: (\\d+)|Error: cannot use \\d+)$" } }));
+	validateQuestions(fileWith({ expected: 14, read: { from: "text", as: "number", pattern: "^(\\d+|Error: cannot use \\d+)$" } }));
+	validateQuestions(fileWith({ expected: "Invalid", read: { from: "text", pattern: "^(Valid|Invalid)(?:: .+)?$" } }));
 	for (const tolerance of [{ value: 0.05, source: "README: one decimal" }, { value: 0.01 }]) {
 		validateQuestions(fileWith({ expected: 100, tolerance: { kind: "absolute", ...tolerance } }));
 	}
+});
+
+test("a loose pattern is found wherever the answer is read, and odd rules are no trouble", () => {
+	const number = { pattern: "^.*?(\\d+).*$", as: "number" };
+	const list = { all: true, pattern: "(\\w)@(\\d)", whole: "^.*$" };
+	const paths = [undefined, [], ["a"], ["results", 0, "value"], [0, 1], [1e9, "a"], [-1], ["0"], ["__proto__"], ["a", "__proto__", "constructor"], ["length"], [""]];
+	for (const from of ["structured", "json"]) for (const path of paths) {
+		const read = { from, path };
+		const where = JSON.stringify(read);
+		// Refused, also when another field would say that there is no answer.
+		for (const declined of [undefined, { path: ["other"], pattern: "." }, { path: [...(path ?? []), "deeper"], pattern: "." }]) {
+			assert.throws(() => validateQuestions(fileWith({ expected: 14, read: { ...read, ...number, declined } })), /would take "Error 14/, where);
+		}
+		assert.throws(() => validateQuestions(fileWith({ expected: "a", read: { ...read, pattern: "^(.*)$" } })), /would take/, where);
+		assert.throws(() => validateQuestions(fileWith({ expected: [["a", "1"]], read: { ...read, ...list } })), /would take/, where);
+		// Accepted: the same field says that there is no answer, the form is narrow, or no form is needed.
+		if (path?.length) validateQuestions(fileWith({ expected: 14, read: { ...read, ...number, declined: { path, pattern: "[Ee]rror|not supported|cannot|unknown" } } }));
+		for (const [expected, rule] of [
+			[14, { pattern: "^(\\d+) km$", as: "number" }], [14, { as: "number" }], [14, {}], [0, {}], [true, {}], [[1, 2], {}], [[true, 14], {}],
+			["a", { pattern: "^is (a|b)$" }], [[["a", "1"]], { ...list, whole: "^(none|\\w@\\d( \\w@\\d)*)$" }],
+		]) validateQuestions(fileWith({ expected, read: { ...read, ...rule } }));
+	}
+	// The reader finds an own field of that name, so the check above looked at the right place.
+	assert.equal(readAnswer({ structuredContent: JSON.parse('{"__proto__": "Error 14"}') }, { from: "structured", path: ["__proto__"], ...number }), 14);
 });
 
 test("the command line writes results and says when nothing was tested", async (t) => {

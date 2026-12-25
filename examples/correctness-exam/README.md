@@ -35,8 +35,16 @@ that second step, a machine that is offline would pass too.
 | thrown out | The server's own rule is fair, or the question is unclear. It is never sent. | no |
 | not tested | The server did not get ready, or its tool list lacks the tool. | no |
 
+The first reply to a call counts. What a server writes after it, or a crash after it, isn't
+judged. A line that is not JSON, or a reply with another id, makes it "no answer" when it
+comes before the answer. Only a late reply to a call that already timed out is ignored.
+
 A wrong verdict is a reason to check by hand. It is not proof of a fault: the
 question can be wrong too.
+
+Each result repeats what was asked: the arguments, the expected answer, the tolerance, the
+sources, the rule and `read`, the way the answer was taken out of the reply. So a later
+change of the questions file can be noticed.
 
 ## Questions file
 
@@ -51,7 +59,10 @@ independent. That is the author's job.
 
 - `pattern` is the known form of a text answer, spanning the whole text. Its first group
   is the answer. Text answers need one: prose or half a date is "no answer", not "wrong".
-  A pattern that would take "Error: service unavailable" for an answer is refused.
+  A pattern that would take "Error: service unavailable" for an answer is refused, and so
+  is one that finds the expected answer inside an error, such as "Error 14: service
+  unavailable". The check tries a few made-up error texts. A loose rule can still pass, so
+  keep patterns narrow. A pattern with many nested repeats can make the check slow.
 - `all` takes every group of every match. It needs `whole`, the form of the whole reply.
   `pattern` must match every item that `whole` allows. An item that it misses would be
   left out without a word, and the answer could count as wrong.

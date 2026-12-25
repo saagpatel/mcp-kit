@@ -36,5 +36,6 @@ test("the newest changelog section and the lock file are about the version in pa
 	const lock = JSON.parse(read("package-lock.json"));
 	assert.deepEqual([lock.version, lock.packages[""].version], [version, version]);
 	// Work after a release needs its own version, or its code would go out under the old one.
-	assert.match(read("CHANGELOG.md").match(/^## .*$/m)[0], new RegExp(`^## ${version.replaceAll(".", "\\.")}( \\(unreleased\\))?$`));
+	const newest = read("CHANGELOG.md").split(/\r?\n/).find((line) => line.startsWith("## "));
+	assert.ok([`## ${version}`, `## ${version} (unreleased)`].includes(newest), newest);
 });

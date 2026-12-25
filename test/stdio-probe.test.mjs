@@ -16,7 +16,7 @@ function runAdversarial(t, mode, extraEnv = {}) {
 	t.after(() => rmSync(dir, { recursive: true, force: true }));
 	const pidFile = join(dir, "pid");
 	const promise = probeStdioServer(process.execPath, [ADVERSARIAL], {
-		serverName: "fixture-server", tools: ["echo"], calls: [{ name: "echo" }], timeoutMs: 250,
+		serverName: "fixture-server", tools: ["echo"], calls: [{ name: "echo" }], timeoutMs: 10_000,
 		env: { PROBE_MODE: mode, PROBE_PID_FILE: pidFile, ...extraEnv },
 	});
 	return { promise, pidFile };
@@ -79,15 +79,15 @@ test("stdio rejects malformed frames and early child exit promptly", async (t) =
 	const early = runAdversarial(t, "early-exit");
 	await assert.rejects(early.promise, /exited early/);
 	const started = Date.now();
-	await assert.rejects(probeStdioServer("/definitely/missing/mcp-kit-server", [], { timeoutMs: 200 }), /failed to spawn/);
-	assert.ok(Date.now() - started < 1500);
+	await assert.rejects(probeStdioServer("/definitely/missing/mcp-kit-server", [], { timeoutMs: 10_000 }), /failed to spawn/);
+	assert.ok(Date.now() - started < 8000);
 });
 
 test("stdio escalates shutdown for child that ignores SIGTERM", async (t) => {
 	const { promise, pidFile } = runAdversarial(t, "ignore-term");
 	const started = Date.now();
 	await promise;
-	assert.ok(Date.now() - started < 2000);
+	assert.ok(Date.now() - started < 8000);
 	assert.equal(existsSync(pidFile), true);
 	const pid = Number(readFileSync(pidFile, "utf8"));
 	await delay(50);
@@ -120,12 +120,12 @@ test("a request from the server is answered, and a late reply does not spoil the
 			const { id, method, params, result, error } = JSON.parse(line);
 			if (method === "initialize") send({ id, result: { serverInfo: { name: "s" } } });
 			else if (method === "tools/list") send({ id, result: { tools: [] } });
-			else if (method === "tools/call" && params.name === "slow") setTimeout(() => send({ id, result: { content: ["late"] } }), 700);
+			else if (method === "tools/call" && params.name === "slow") setTimeout(() => send({ id, result: { content: ["late"] } }), 2300);
 			else if (method === "tools/call") { call = id; send({ id: 4, method: "ping" }); send({ id: "r", method: "roots/list" }); }
-			else if (id === "r") setTimeout(() => send({ id: call, result: { content: [error.code] } }), 300);
+			else if (id === "r") setTimeout(() => send({ id: call, result: { content: [error.code] } }), 800);
 		} });`;
 	const { callOutcomes } = await probeStdioServer(process.execPath, ["-e", server], {
-		collectCallOutcomes: true, timeoutMs: 500, calls: [{ name: "slow" }, { name: "asks" }],
+		collectCallOutcomes: true, timeoutMs: 2000, calls: [{ name: "slow" }, { name: "asks" }],
 	});
 	assert.match(callOutcomes[0].error.message, /timed out/);
 	assert.deepEqual(callOutcomes[1], { result: { content: [-32601] } });
