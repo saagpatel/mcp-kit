@@ -16,23 +16,45 @@ function assertComparable(value, exact, where) {
 	} else if (exact ? !["string", "boolean", "number"].includes(typeof value) : typeof value !== "number") {
 		throw new Error(`${where}: expected has a value that ${exact ? "exact" : "numeric"} comparison cannot use`);
 	}
-	if (typeof value === "number" && !Number.isFinite(value)) throw new Error(`${where}: expected must be finite`);
+	if (typeof value === "number" && (!Number.isFinite(value) || (exact && Math.abs(value) > Number.MAX_SAFE_INTEGER))) {
+		throw new Error(`${where}: expected is not a number that can be compared exactly`);
+	}
 }
 
-function validateRead(read, where) {
+/** An absolute tolerance must stay small next to the expected number. */
+function assertAbsoluteFits(expected, value, where) {
+	for (const number of [expected].flat(Infinity)) {
+		if (value > (number === 0 ? 1e-6 : Math.abs(number) / 100)) throw new Error(`${where}: the absolute tolerance is too wide for ${number}`);
+	}
+}
+
+function validateRead(read, expected, where) {
 	if (!isObject(read) || !["structured", "json", "text"].includes(read.from)) {
 		throw new Error(`${where}: read.from must be structured, json or text`);
 	}
 	if (read.path !== undefined && (read.from === "text" || !Array.isArray(read.path))) {
 		throw new Error(`${where}: read.path must be a list and needs structured or json`);
 	}
-	if (read.pattern !== undefined) new RegExp(read.pattern, "u");
-	if (read.all !== undefined && (typeof read.all !== "boolean" || !read.pattern)) {
+	if (read.all !== undefined && (typeof read.all !== "boolean" || read.pattern === undefined)) {
 		throw new Error(`${where}: read.all must be true or false and needs a pattern`);
 	}
 	if (read.as !== undefined && (read.as !== "number" || read.all)) {
 		throw new Error(`${where}: read.as can only be "number", without read.all`);
 	}
+	let groups = 0;
+	if (read.pattern !== undefined) {
+		if (!isText(read.pattern)) throw new Error(`${where}: read.pattern must be text`);
+		groups = new RegExp(`${read.pattern}|`, "u").exec("").length - 1;
+		if (groups === 0) throw new Error(`${where}: read.pattern needs a group`);
+		// A loose pattern could take "14" out of "-14" or "14.9".
+		if (!read.all && !/^\^.*\$$/su.test(read.pattern)) throw new Error(`${where}: read.pattern must span the whole text, ^ to $`);
+	}
+	// The way of reading must be able to give the kind of answer that is expected.
+	const possible = read.all
+		? Array.isArray(expected) && expected.every((item) => Array.isArray(item) && item.length === groups && item.every((part) => typeof part === "string"))
+		: read.as === "number" ? typeof expected === "number"
+			: read.pattern !== undefined || read.from === "text" ? typeof expected === "string" : true;
+	if (!possible) throw new Error(`${where}: read can never give the expected kind of answer`);
 }
 
 /** Refuse a questions file that could not be judged fairly. */
@@ -61,7 +83,8 @@ export function validateQuestions(file) {
 		}
 		assertComparable(question.expected, kind === "exact", where);
 		if (kind === "relative" && [question.expected].flat(Infinity).includes(0)) throw new Error(`${where}: a relative tolerance cannot judge an expected 0`);
-		validateRead(question.read, where);
+		if (kind === "absolute") assertAbsoluteFits(question.expected, value, where);
+		validateRead(question.read, question.expected, where);
 	}
 	return file;
 }
@@ -98,14 +121,21 @@ export function readAnswer(result, read) {
 	return value;
 }
 
-/** Compare one answer with the expected one. Types must match: true is not 1, "14" is not 14. */
-export function matches(answer, expected, tolerance) {
+/** Whether an answer is of the expected kind at all. true is not 1, and "14" is not 14. */
+export function sameKind(answer, expected) {
 	if (Array.isArray(expected)) {
-		return Array.isArray(answer) && answer.length === expected.length && expected.every((item, i) => matches(answer[i], item, tolerance));
+		return Array.isArray(answer) && answer.every((item, i) => sameKind(item, expected[Math.min(i, expected.length - 1)]));
 	}
-	if (typeof answer !== typeof expected) return false;
+	return typeof answer === typeof expected && (typeof answer !== "number" || Number.isFinite(answer));
+}
+
+/** Compare one answer with the expected one. */
+export function matches(answer, expected, tolerance) {
+	if (!sameKind(answer, expected)) return false;
+	if (Array.isArray(expected)) {
+		return answer.length === expected.length && expected.every((item, i) => matches(answer[i], item, tolerance));
+	}
 	if (tolerance.kind === "exact") return answer === expected;
-	if (!Number.isFinite(answer)) return false;
 	const allowed = tolerance.kind === "relative" ? tolerance.value * Math.abs(expected) : tolerance.value;
 	return Math.abs(answer - expected) <= allowed;
 }
@@ -119,6 +149,7 @@ export function judge(question, outcome) {
 	let answer;
 	try { answer = readAnswer(outcome.result, question.read); }
 	catch (error) { return { verdict: "no answer", note: `could not read the reply: ${error.message}`, ...reply }; }
+	if (!sameKind(answer, question.expected)) return { verdict: "no answer", note: "the reply holds another kind of value", answer, ...reply };
 	return { verdict: matches(answer, question.expected, question.tolerance) ? "right" : "wrong", answer, ...reply };
 }
 
@@ -127,6 +158,9 @@ export function countVerdicts(results) {
 	const totals = Object.fromEntries(VERDICTS.map((verdict) => [verdict, results.filter((result) => result.verdict === verdict).length]));
 	return { ...totals, asked: totals.right + totals.wrong + totals["no answer"] };
 }
+
+/** What the image must say about itself in its LABEL correctness.package. */
+export const packageLabel = (file) => `${file.registry}:${file.package}@${file.version}`;
 
 /**
  * Arguments for `docker` that run one image without a network, extra rights or a
@@ -139,7 +173,7 @@ export function dockerRunArgs(imageId, { name = `correctness-exam-${randomUUID()
 		"run", "-i", "--rm", "--init", "--pull", "never", "--name", name,
 		"--network", "none", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
 		"--read-only", "--tmpfs", "/tmp", "--env", "HOME=/tmp", "--user", "65534:65534",
-		"--memory", "1g", "--cpus", "1", "--pids-limit", "256",
+		"--log-driver", "none", "--memory", "1g", "--memory-swap", "1g", "--cpus", "1", "--pids-limit", "256",
 		imageId, ...command,
 	];
 }

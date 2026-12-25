@@ -110,3 +110,22 @@ test("collectCallOutcomes keeps the raw reply of a failed call and goes on", asy
 	assert.match(callOutcomes[1].error.message, /JSON-RPC error/);
 	assert.deepEqual(callOutcomes[2], { result: { content: [] } });
 });
+
+test("a request from the server is answered, and a late reply does not spoil the next call", async () => {
+	const server = `
+		const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\\n");
+		let call;
+		process.stdin.on("data", (data) => { for (const line of String(data).trim().split("\\n")) {
+			const { id, method, params, result, error } = JSON.parse(line);
+			if (method === "initialize") send({ id, result: { serverInfo: { name: "s" } } });
+			else if (method === "tools/list") send({ id, result: { tools: [] } });
+			else if (method === "tools/call" && params.name === "slow") setTimeout(() => send({ id, result: { content: ["late"] } }), 700);
+			else if (method === "tools/call") { call = id; send({ id: 4, method: "ping" }); send({ id: "r", method: "roots/list" }); }
+			else if (id === "r") setTimeout(() => send({ id: call, result: { content: [error.code] } }), 300);
+		} });`;
+	const { callOutcomes } = await probeStdioServer(process.execPath, ["-e", server], {
+		collectCallOutcomes: true, timeoutMs: 500, calls: [{ name: "slow" }, { name: "asks" }],
+	});
+	assert.match(callOutcomes[0].error.message, /timed out/);
+	assert.deepEqual(callOutcomes[1], { result: { content: [-32601] } });
+});

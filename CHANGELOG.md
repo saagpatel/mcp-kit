@@ -4,6 +4,8 @@
 
 - `probeStdioServer` accepts `collectCallOutcomes: true`. It keeps the raw reply
   of a tool call that reports an error, and does not stop at the first failure.
+- `probeStdioServer` answers a server's `ping`, refuses its other requests, and no
+  longer takes them for replies. A reply that comes after its timeout is ignored.
 - New example, not part of the npm package: `examples/correctness-exam`.
 
 ## 0.2.1

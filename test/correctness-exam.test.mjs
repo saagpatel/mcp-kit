@@ -4,6 +4,7 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { countVerdicts, dockerRunArgs, judge, matches, readAnswer, validateQuestions } from "../examples/correctness-exam/exam.mjs";
 import { runExam } from "../examples/correctness-exam/run.mjs";
@@ -61,7 +62,7 @@ test("dockerRunArgs closes the network, the disk and extra rights", () => {
 		"run", "-i", "--rm", "--init", "--pull", "never", "--name", "exam-1",
 		"--network", "none", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
 		"--read-only", "--tmpfs", "/tmp", "--env", "HOME=/tmp", "--user", "65534:65534",
-		"--memory", "1g", "--cpus", "1", "--pids-limit", "256",
+		"--log-driver", "none", "--memory", "1g", "--memory-swap", "1g", "--cpus", "1", "--pids-limit", "256",
 		ID, "serve",
 	]);
 	assert.notDeepEqual(dockerRunArgs(ID), dockerRunArgs(ID));
@@ -121,6 +122,14 @@ test("judge never calls an unusable reply right or wrong", () => {
 		{ error: new Error("timed out") }, { result: undefined }, { result: null }, { result: [] }, { result: {} },
 		{ result: { ...answer, isError: true } }, { result: { structuredContent: {} } },
 	]) assert.equal(judge(LEAP, outcome).verdict, "no answer");
+	const number = { ...LEAP, expected: 365 };
+	for (const leap of ["365", "Error: unsupported", false, { value: 365 }, [365], null]) {
+		assert.equal(judge(number, { result: { structuredContent: { leap } } }).verdict, "no answer", JSON.stringify(leap));
+	}
+	assert.equal(judge(number, { result: { structuredContent: { leap: 366 } } }).verdict, "wrong");
+	const list = { ...LEAP, expected: [["a", "0"], ["b", "1"]] };
+	assert.equal(judge(list, { result: { structuredContent: { leap: [["a", "0"]] } } }).verdict, "wrong");
+	assert.equal(judge(list, { result: { structuredContent: { leap: [] } } }).verdict, "wrong");
 	assert.equal(countVerdicts([]).asked, 0);
 });
 
@@ -135,6 +144,10 @@ test("validateQuestions refuses questions that could not be judged fairly", () =
 		[{ tolerance: undefined }, /tolerance must be/], [{ expected: 1, tolerance: { kind: "relative", value: 0.1 } }, /tolerance must be/],
 		[{ expected: 1, tolerance: { kind: "absolute", value: true } }, /tolerance must be/], [{ expected: 1, tolerance: { kind: "absolute" } }, /tolerance must be/],
 		[{ read: undefined }, /read.from/], [{ read: { from: "text", path: ["a"] } }, /read.path/], [{ read: { from: "text", all: true } }, /read.all/],
+		[{ expected: 14, read: { from: "text" } }, /never give/], [{ expected: "14", read: { from: "text", pattern: "^(.*)$", as: "number" } }, /never give/],
+		[{ expected: 14, read: { from: "text", pattern: "(\\d+)", all: true } }, /never give/], [{ expected: "a", read: { from: "text", pattern: "^a$" } }, /needs a group/],
+		[{ expected: 14, read: { from: "text", pattern: "(\\d+)", as: "number" } }, /whole text/],
+		[{ expected: 0.005, tolerance: { kind: "absolute", value: 0.01 } }, /too wide/], [{ expected: 2 ** 53 + 2 }, /compared exactly/],
 		[{ arguments: undefined }, /arguments are required/], [{ id: "" }, /present and unique/],
 	]) assert.throws(() => validateQuestions(fileWith(change)), message, JSON.stringify(change));
 	assert.throws(() => validateQuestions(fileWith({ id: "a" }, { id: "a" })), /unique/);
@@ -164,21 +177,44 @@ test("with an image, every question gets its own container, and each is removed"
 	const dir = mkdtempSync(join(tmpdir(), "mcp-kit-exam-"));
 	t.after(() => rmSync(dir, { recursive: true, force: true }));
 	// Stands in for the docker client: writes down its arguments and runs the homemade server.
-	writeFileSync(join(dir, "docker"), `#!/bin/sh\necho "$@" >> "${dir}/log"\n[ "$1" = rm ] && exit 0\nexec "${homemade[0]}" "${homemade[1]}"\n`);
+	const label = join(dir, "label");
+	writeFileSync(join(dir, "docker"), `#!/bin/sh\necho "$@" >> "${dir}/log"\n[ "$1" = image ] && exec cat "${label}"\n[ "$1" = rm ] && exit "\${RM_EXIT:-0}"\nexec "${homemade[0]}" "${homemade[1]}"\n`);
 	chmodSync(join(dir, "docker"), 0o755);
 	const out = join(dir, "results.json");
-	await new Promise((resolve, reject) => {
-		execFile(process.execPath, [path("run.mjs"), "--questions", path("homemade-questions.json"), "--out", out, "--image", ID],
-			{ env: { ...process.env, PATH: `${dir}:${process.env.PATH}` } }, (error) => (error ? reject(error) : resolve()));
-	});
+	const log = () => readFileSync(join(dir, "log"), "utf8").trim().split("\n").map((line) => line.split(" "));
+	const start = (questions, env = {}) => {
+		writeFileSync(join(dir, "log"), "");
+		const child = execFile(process.execPath, [path("run.mjs"), "--questions", questions, "--out", out, "--image", ID],
+			{ env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, ...env } });
+		return { child, code: new Promise((resolve) => child.once("exit", resolve)) };
+	};
+	writeFileSync(label, "none:homemade-server@1.0.0\n");
+	assert.equal(await start(path("homemade-questions.json")).code, 0);
 	const report = JSON.parse(readFileSync(out, "utf8"));
 	assert.deepEqual(verdicts(report), ["right", "wrong", "right", "thrown out"]);
 	assert.deepEqual({ image: report.run.image, network: report.run.network }, { image: ID, network: "none" });
-	const calls = readFileSync(join(dir, "log"), "utf8").trim().split("\n").map((line) => line.split(" "));
-	const started = calls.filter((call) => call[0] === "run");
+	const started = log().filter((call) => call[0] === "run");
 	assert.equal(started.length, 3);
 	const names = started.map((call) => call[call.indexOf("--name") + 1]);
 	assert.equal(new Set(names).size, 3);
 	assert.deepEqual(started[0], dockerRunArgs(ID, { name: names[0] }));
-	assert.deepEqual(calls.filter((call) => call[0] === "rm"), names.map((name) => ["rm", "--force", name]));
+	assert.deepEqual(log().filter((call) => call[0] === "rm"), names.map((name) => ["rm", "--force", name]));
+
+	// A container that cannot be removed is reported.
+	assert.equal(await start(path("homemade-questions.json"), { RM_EXIT: "1" }).code, 4);
+	assert.equal(JSON.parse(readFileSync(out, "utf8")).run.containers_left.length, 3);
+
+	// Stopping the runner during a hang removes the container.
+	const hanging = join(dir, "hang.json");
+	writeFileSync(hanging, JSON.stringify(fileWith({ tool: "hang" })));
+	const stopped = start(hanging);
+	while (!log().some((call) => call[0] === "run")) await delay(20);
+	stopped.child.kill("SIGTERM");
+	assert.equal(await stopped.code, 130);
+	assert.equal(log().filter((call) => call[0] === "rm").length, 1);
+
+	// An image of something else is refused before any question.
+	writeFileSync(label, "npm:other@1.0.0\n");
+	assert.equal(await start(path("homemade-questions.json")).code, 2);
+	assert.equal(log().some((call) => call[0] === "run"), false);
 });
