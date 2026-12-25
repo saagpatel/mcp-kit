@@ -11,6 +11,11 @@ on:
 permissions:
   contents: read
 
+# With this, a pipe fails when any command in it fails.
+defaults:
+  run:
+    shell: bash
+
 concurrency:
   group: npm-publish
   cancel-in-progress: false

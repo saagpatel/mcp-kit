@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 (unreleased)
 
 - `probeStdioServer` accepts `collectCallOutcomes: true`. It keeps the raw reply
   of a tool call that reports an error, and does not stop at the first failure.
