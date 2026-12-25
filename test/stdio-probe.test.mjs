@@ -129,3 +129,10 @@ test("a request from the server is answered, and a late reply does not spoil the
 	assert.match(callOutcomes[0].error.message, /timed out/);
 	assert.deepEqual(callOutcomes[1], { result: { content: [-32601] } });
 });
+
+test("aborting ends the probe, before or after the start", async () => {
+	const signal = AbortSignal.timeout(100);
+	const expect = { signal, timeoutMs: 20_000 };
+	await assert.rejects(probeStdioServer(process.execPath, ["-e", "setInterval(() => {}, 1000)"], expect), /probe aborted/);
+	await assert.rejects(probeStdioServer(process.execPath, [FIXTURE], expect), /probe aborted/);
+});

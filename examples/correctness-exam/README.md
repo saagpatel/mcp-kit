@@ -51,12 +51,20 @@ independent. That is the author's job.
 
 - `pattern` is the known form of a text answer, spanning the whole text. Its first group
   is the answer. Text answers need one: prose or half a date is "no answer", not "wrong".
+  A pattern that would take "Error: service unavailable" for an answer is refused.
 - `all` takes every group of every match. It needs `whole`, the form of the whole reply.
+  `pattern` must match every item that `whole` allows. An item that it misses would be
+  left out without a word, and the answer could count as wrong.
 - `as: "number"` reads text as a number.
 - `declined`: the `path` and `pattern` with which a server says that it has no answer.
+  Only for `structured` and `json`.
 
 Tolerances are `exact`, `relative` (at most 1e-6) or `absolute` (at most 0.01, and
 at most a hundredth of the expected number).
 
 The exit code is 0 when the exam ran, whatever the verdicts, 2 for bad input, 3
 when no question counts as asked, and 4 when a container could not be removed.
+
+Interrupting the runner (Ctrl-C) ends the current question and its process or container,
+and writes no results. A second interrupt exits at once and names a container that may
+still be there. Both exit with code 130.

@@ -40,10 +40,10 @@ async function checkImage(image, file) {
 /**
  * Every question gets its own server process, so a hang or crash cannot spoil the
  * next one. `image` runs in a container without a network. `command` runs right
- * here with your environment: use it only for code you trust. No question starts
- * once `stopped` says so.
+ * here with your environment: use it only for code you trust. Aborting
+ * `signal` ends the current question and its process, and no other question starts.
  */
-export async function runExam(file, { image, command, timeoutMs = 30_000, stopped = () => false }) {
+export async function runExam(file, { image, command, timeoutMs = 30_000, signal }) {
 	validateQuestions(file);
 	if (Boolean(image) === Boolean(command?.length)) throw new Error("give either an image or a command");
 	if (image) {
@@ -58,7 +58,7 @@ export async function runExam(file, { image, command, timeoutMs = 30_000, stoppe
 		if (image) running.add(name);
 		try {
 			const session = await probeStdioServer(program, args, {
-				requireReadOnly: false, collectCallOutcomes: true, timeoutMs,
+				requireReadOnly: false, collectCallOutcomes: true, timeoutMs, signal,
 				calls: [{ name: question.tool, arguments: question.arguments }],
 			});
 			reported ??= { name: session.serverInfo.name ?? null, version: session.serverInfo.version ?? null };
@@ -77,7 +77,7 @@ export async function runExam(file, { image, command, timeoutMs = 30_000, stoppe
 	};
 	const results = [];
 	for (const question of file.questions) {
-		if (stopped()) break;
+		if (signal?.aborted) break;
 		results.push({
 			id: question.id, server: file.server, version: file.version, tool: question.tool, arguments: question.arguments,
 			expected: question.expected ?? null, tolerance: question.tolerance ?? null,
@@ -94,17 +94,13 @@ export async function runExam(file, { image, command, timeoutMs = 30_000, stoppe
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
-	let stopping = false;
-	for (const signal of ["SIGINT", "SIGTERM"]) {
-		process.on(signal, async () => {
-			if (running.size === 0) process.exit(130);
-			if (stopping) return;
-			stopping = true;
-			// Ends the current question, which then removes its container once more and exits below.
-			for (;;) {
-				await Promise.all([...running].map(removeContainer));
-				await delay(200);
-			}
+	const stop = new AbortController();
+	for (const name of ["SIGINT", "SIGTERM"]) {
+		process.on(name, () => {
+			// The first signal ends the current question, which then cleans up. The second does not wait.
+			if (!stop.signal.aborted) return stop.abort();
+			for (const container of running) console.error(`stopped without removing container ${container}`);
+			process.exit(130);
 		});
 	}
 	try {
@@ -115,8 +111,8 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToP
 		const timeoutMs = Number(values["timeout-ms"]);
 		if (!values.questions || !values.out || !Number.isInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > 600_000) throw new Error(USAGE);
 		const file = JSON.parse(await readFile(values.questions, "utf8"));
-		const report = await runExam(file, { image: values.image, command: positionals, timeoutMs, stopped: () => stopping });
-		if (stopping) process.exit(130);
+		const report = await runExam(file, { image: values.image, command: positionals, timeoutMs, signal: stop.signal });
+		if (stop.signal.aborted) process.exit(130);
 		await writeFile(values.out, `${JSON.stringify(report, null, 2)}\n`);
 		console.log(`${report.package} ${report.version}: ${JSON.stringify(report.totals)}`);
 		if (report.totals.asked === 0) process.exitCode = 3;
@@ -124,6 +120,6 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToP
 	} catch (error) {
 		console.error(error.message);
 		process.exitCode = 2;
-		if (stopping) process.exit(130);
+		if (stop.signal.aborted) process.exit(130);
 	}
 }
