@@ -35,25 +35,28 @@ function validateRead(read, expected, where) {
 	if (read.path !== undefined && (read.from === "text" || !Array.isArray(read.path))) {
 		throw new Error(`${where}: read.path must be a list and needs structured or json`);
 	}
-	if (read.all !== undefined && (typeof read.all !== "boolean" || read.pattern === undefined)) {
-		throw new Error(`${where}: read.all must be true or false and needs a pattern`);
+	if (read.all !== undefined && (typeof read.all !== "boolean" || !read.whole)) {
+		throw new Error(`${where}: read.all must be true or false and needs read.whole`);
 	}
 	if (read.as !== undefined && (read.as !== "number" || read.all)) {
 		throw new Error(`${where}: read.as can only be "number", without read.all`);
 	}
-	let groups = 0;
-	if (read.pattern !== undefined) {
-		if (!isText(read.pattern)) throw new Error(`${where}: read.pattern must be text`);
-		groups = new RegExp(`${read.pattern}|`, "u").exec("").length - 1;
-		if (groups === 0) throw new Error(`${where}: read.pattern needs a group`);
-		// A loose pattern could take "14" out of "-14" or "14.9".
-		if (!read.all && !/^\^.*\$$/su.test(read.pattern)) throw new Error(`${where}: read.pattern must span the whole text, ^ to $`);
+	const { path: at, pattern: declined } = read.declined ?? { path: ["-"], pattern: "-" };
+	if (!Array.isArray(at) || at.length === 0 || !isText(declined)) throw new Error(`${where}: read.declined needs a path and a pattern`);
+	for (const pattern of [read.pattern ?? "()", read.whole ?? "^$", declined]) {
+		if (!isText(pattern)) throw new Error(`${where}: patterns must be text`);
+		new RegExp(pattern, "u");
 	}
+	// Without the known form of a reply, prose or half an answer would count as wrong.
+	if (read.pattern === undefined && [expected].flat(Infinity).some((part) => typeof part === "string")) throw new Error(`${where}: an answer in text needs read.pattern`);
+	const groups = new RegExp(`${read.pattern ?? "()"}|`, "u").exec("").length - 1;
+	if (groups === 0) throw new Error(`${where}: read.pattern needs a group`);
+	if (!/^\^.*\$$/su.test(read.all ? read.whole : (read.pattern ?? "^$"))) throw new Error(`${where}: the pattern must span the whole text, ^ to $`);
 	// The way of reading must be able to give the kind of answer that is expected.
 	const possible = read.all
 		? Array.isArray(expected) && expected.every((item) => Array.isArray(item) && item.length === groups && item.every((part) => typeof part === "string"))
 		: read.as === "number" ? typeof expected === "number"
-			: read.pattern !== undefined || read.from === "text" ? typeof expected === "string" : true;
+			: read.pattern !== undefined ? isText(expected) && expected === expected.trim() : read.from !== "text";
 	if (!possible) throw new Error(`${where}: read can never give the expected kind of answer`);
 }
 
@@ -89,6 +92,21 @@ export function validateQuestions(file) {
 	return file;
 }
 
+/** Match the whole text or throw. An alternation such as ^a|b$ must not get by with a part. */
+function matchWhole(pattern, text) {
+	const match = new RegExp(pattern, "u").exec(text);
+	if (match?.[0].length !== text.length) throw new Error("the reply does not have the known form");
+	return match;
+}
+
+function follow(value, path) {
+	for (const key of path) {
+		if (value === null || typeof value !== "object" || !Object.hasOwn(value, key)) return undefined;
+		value = value[key];
+	}
+	return value;
+}
+
 /** Take the answer out of a raw tools/call result. Throws when it is not there. */
 export function readAnswer(result, read) {
 	let value;
@@ -98,33 +116,38 @@ export function readAnswer(result, read) {
 		if (texts.length !== 1 || typeof texts[0].text !== "string") throw new Error(`expected one text part, got ${texts.length}`);
 		value = read.from === "json" ? JSON.parse(texts[0].text) : texts[0].text;
 	}
-	for (const key of read.path ?? []) {
-		if (value === null || typeof value !== "object" || !Object.hasOwn(value, key)) throw new Error(`the reply has no ${read.path.join(".")}`);
-		value = value[key];
+	if (read.declined) {
+		const said = follow(value, read.declined.path);
+		if (typeof said === "string" && new RegExp(read.declined.pattern, "u").test(said)) throw new Error("the server says that it has no answer");
 	}
+	value = follow(value, read.path ?? []);
 	if (value === undefined || value === null) throw new Error("the reply holds no value there");
+	if (typeof value === "string") value = value.trim();
+	if (value === "") throw new Error("the reply is blank");
 	if (read.pattern) {
 		if (typeof value !== "string") throw new Error("the reply is not text there");
 		if (read.all) {
-			const found = [...value.matchAll(new RegExp(read.pattern, "gu"))].map((match) => match.slice(1));
-			if (found.length === 0) throw new Error("the reply does not have the known form");
-			return found;
+			matchWhole(read.whole, value);
+			return [...value.matchAll(new RegExp(read.pattern, "gu"))].map((match) => match.slice(1));
 		}
-		const match = new RegExp(read.pattern, "u").exec(value);
-		if (match?.[1] === undefined) throw new Error("the reply does not have the known form");
-		value = match[1];
+		value = matchWhole(read.pattern, value)[1];
+		if (value === undefined) throw new Error("the reply does not have the known form");
 	}
 	if (read.as === "number" && typeof value !== "number") {
-		if (typeof value !== "string" || !NUMBER.test(value.trim())) throw new Error("the reply is not a number there");
+		if (typeof value !== "string" || !NUMBER.test(value)) throw new Error("the reply is not a number there");
 		value = Number(value);
 	}
 	return value;
 }
 
-/** Whether an answer is of the expected kind at all. true is not 1, and "14" is not 14. */
-export function sameKind(answer, expected) {
+/**
+ * Whether an answer is of the expected kind at all. true is not 1, "14" is not 14, and
+ * a list must have the expected shape. Only a list of matches may be longer or shorter.
+ */
+export function sameKind(answer, expected, anyLength = false) {
 	if (Array.isArray(expected)) {
-		return Array.isArray(answer) && answer.every((item, i) => sameKind(item, expected[Math.min(i, expected.length - 1)]));
+		return Array.isArray(answer) && (anyLength || answer.length === expected.length)
+			&& answer.every((item, i) => sameKind(item, expected[Math.min(i, expected.length - 1)]));
 	}
 	return typeof answer === typeof expected && (typeof answer !== "number" || Number.isFinite(answer));
 }
@@ -149,7 +172,7 @@ export function judge(question, outcome) {
 	let answer;
 	try { answer = readAnswer(outcome.result, question.read); }
 	catch (error) { return { verdict: "no answer", note: `could not read the reply: ${error.message}`, ...reply }; }
-	if (!sameKind(answer, question.expected)) return { verdict: "no answer", note: "the reply holds another kind of value", answer, ...reply };
+	if (!sameKind(answer, question.expected, question.read.all)) return { verdict: "no answer", note: "the reply holds another kind of value", answer, ...reply };
 	return { verdict: matches(answer, question.expected, question.tolerance) ? "right" : "wrong", answer, ...reply };
 }
 
@@ -162,17 +185,25 @@ export function countVerdicts(results) {
 /** What the image must say about itself in its LABEL correctness.package. */
 export const packageLabel = (file) => `${file.registry}:${file.package}@${file.version}`;
 
+export function assertImageId(image) {
+	if (!/^sha256:[0-9a-f]{64}$/.test(image)) throw new Error("the image must be a full ID: sha256: and 64 hex digits");
+}
+
+// The docker client would copy proxy settings from its configuration into the container.
+const NO_PROXY = ["HTTP_PROXY", "HTTPS_PROXY", "FTP_PROXY", "ALL_PROXY", "NO_PROXY"]
+	.flatMap((name) => ["--env", `${name}=`, "--env", `${name.toLowerCase()}=`]);
+
 /**
  * Arguments for `docker` that run one image without a network, extra rights or a
  * writable disk. The image must be a full local ID, so the tested bytes are fixed.
  */
 export function dockerRunArgs(imageId, { name = `correctness-exam-${randomUUID()}`, command = [] } = {}) {
-	if (!/^sha256:[0-9a-f]{64}$/.test(imageId)) throw new Error("the image must be a full ID: sha256: and 64 hex digits");
+	assertImageId(imageId);
 	if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]+$/.test(name)) throw new Error("invalid container name");
 	return [
 		"run", "-i", "--rm", "--init", "--pull", "never", "--name", name,
 		"--network", "none", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
-		"--read-only", "--tmpfs", "/tmp", "--env", "HOME=/tmp", "--user", "65534:65534",
+		"--read-only", "--tmpfs", "/tmp", "--env", "HOME=/tmp", ...NO_PROXY, "--user", "65534:65534",
 		"--log-driver", "none", "--memory", "1g", "--memory-swap", "1g", "--cpus", "1", "--pids-limit", "256",
 		imageId, ...command,
 	];

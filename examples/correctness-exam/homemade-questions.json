@@ -4,19 +4,16 @@
 	"questions": [
 		{
 			"id": "leap-2000", "tool": "is_leap_year", "arguments": { "year": 2000 },
-			"read": { "from": "structured", "path": ["leap"] }, "expected": true, "tolerance": { "kind": "exact" },
-			"rule": "Gregorian calendar", "sources": ["Python calendar.isleap", "days between 1 January 2000 and 2001"]
+			"read": { "from": "structured", "path": ["leap"] }, "expected": true, "tolerance": { "kind": "exact" }, "rule": "Gregorian calendar", "sources": ["Python calendar.isleap", "days between 1 January 2000 and 2001"]
 		},
 		{
 			"id": "leap-1900", "tool": "is_leap_year", "arguments": { "year": 1900 },
-			"read": { "from": "structured", "path": ["leap"] }, "expected": false, "tolerance": { "kind": "exact" },
-			"rule": "Gregorian calendar", "sources": ["Python calendar.isleap", "days between 1 January 1900 and 1901"]
+			"read": { "from": "structured", "path": ["leap"] }, "expected": false, "tolerance": { "kind": "exact" }, "rule": "Gregorian calendar", "sources": ["Python calendar.isleap", "days between 1 January 1900 and 1901"]
 		},
 		{
 			"id": "third", "tool": "divide", "arguments": { "a": 1, "b": 3 },
-			"read": { "from": "text", "pattern": "^result: (.+)$", "as": "number" },
-			"expected": 0.3333333333333333, "tolerance": { "kind": "relative", "value": 1e-9 },
-			"rule": "ordinary division", "sources": ["Python fractions", "long division by hand"]
+			"read": { "from": "text", "pattern": "^result: (-?[\\d.]+)$", "as": "number" },
+			"expected": 0.3333333333333333, "tolerance": { "kind": "relative", "value": 1e-9 }, "rule": "ordinary division", "sources": ["Python fractions", "long division by hand"]
 		},
 		{
 			"id": "ambiguous-year", "tool": "is_leap_year", "arguments": { "year": 0 },

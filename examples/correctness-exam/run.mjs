@@ -5,9 +5,10 @@ import { randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
+import { setTimeout as delay } from "node:timers/promises";
 import { parseArgs, promisify } from "node:util";
 import { probeStdioServer } from "../../lib/stdio-probe.mjs";
-import { countVerdicts, dockerRunArgs, judge, packageLabel, validateQuestions } from "./exam.mjs";
+import { assertImageId, countVerdicts, dockerRunArgs, judge, packageLabel, validateQuestions } from "./exam.mjs";
 
 const USAGE = "usage: run.mjs --questions FILE --out FILE [--timeout-ms N] (--image sha256:ID | -- COMMAND [ARG...])";
 
@@ -16,11 +17,18 @@ const running = new Set();
 
 /** Remove a container that outlived its client, for example one stuck in a loop. */
 async function removeContainer(name) {
-	try { await docker("rm", "--force", name); }
-	catch (error) {
-		if (!/no such container/i.test(error.stderr ?? "")) return console.error(`could not remove container ${name}: ${error.message}`);
+	let problem = "";
+	// Docker may still be removing it by itself. Ask again until it is gone.
+	for (let tries = 0; tries < 10; tries += 1) {
+		try { await docker("rm", "--force", name); return true; }
+		catch (error) {
+			if (/no such container/i.test(error.stderr ?? "")) return true;
+			problem = error.message;
+		}
+		await delay(200);
 	}
-	running.delete(name);
+	console.error(`could not remove container ${name}: ${problem}`);
+	return false;
 }
 
 /** The image must name the package under test, so no answer is blamed on another one. */
@@ -32,12 +40,16 @@ async function checkImage(image, file) {
 /**
  * Every question gets its own server process, so a hang or crash cannot spoil the
  * next one. `image` runs in a container without a network. `command` runs right
- * here with your environment: use it only for code you trust.
+ * here with your environment: use it only for code you trust. No question starts
+ * once `stopped` says so.
  */
-export async function runExam(file, { image, command, timeoutMs = 30_000 }) {
+export async function runExam(file, { image, command, timeoutMs = 30_000, stopped = () => false }) {
 	validateQuestions(file);
 	if (Boolean(image) === Boolean(command?.length)) throw new Error("give either an image or a command");
-	if (image) await checkImage(image, file);
+	if (image) {
+		assertImageId(image);
+		await checkImage(image, file);
+	}
 	let reported = null;
 	const ask = async (question) => {
 		if (question.thrown_out) return { verdict: "thrown out", note: question.thrown_out, raw_reply: null };
@@ -56,13 +68,16 @@ export async function runExam(file, { image, command, timeoutMs = 30_000 }) {
 			return judge(question, session.callOutcomes[0]);
 		} catch (error) {
 			// probeStdioServer only throws here before the question was asked.
-			return { verdict: "not tested", note: `the server did not get ready: ${error.message}`, raw_reply: null };
+			// The message can hold a local path, so it stays out of the results.
+			console.error(`${question.id}: ${error.message}`);
+			return { verdict: "not tested", note: "the server did not get ready", raw_reply: null };
 		} finally {
-			if (image) await removeContainer(name);
+			if (image && await removeContainer(name)) running.delete(name);
 		}
 	};
 	const results = [];
 	for (const question of file.questions) {
+		if (stopped()) break;
 		results.push({
 			id: question.id, server: file.server, version: file.version, tool: question.tool, arguments: question.arguments,
 			expected: question.expected ?? null, tolerance: question.tolerance ?? null,
@@ -79,10 +94,17 @@ export async function runExam(file, { image, command, timeoutMs = 30_000 }) {
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
+	let stopping = false;
 	for (const signal of ["SIGINT", "SIGTERM"]) {
-		process.once(signal, async () => {
-			await Promise.all([...running].map(removeContainer));
-			process.exit(130);
+		process.on(signal, async () => {
+			if (running.size === 0) process.exit(130);
+			if (stopping) return;
+			stopping = true;
+			// Ends the current question, which then removes its container once more and exits below.
+			for (;;) {
+				await Promise.all([...running].map(removeContainer));
+				await delay(200);
+			}
 		});
 	}
 	try {
@@ -93,7 +115,8 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToP
 		const timeoutMs = Number(values["timeout-ms"]);
 		if (!values.questions || !values.out || !Number.isInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > 600_000) throw new Error(USAGE);
 		const file = JSON.parse(await readFile(values.questions, "utf8"));
-		const report = await runExam(file, { image: values.image, command: positionals, timeoutMs });
+		const report = await runExam(file, { image: values.image, command: positionals, timeoutMs, stopped: () => stopping });
+		if (stopping) process.exit(130);
 		await writeFile(values.out, `${JSON.stringify(report, null, 2)}\n`);
 		console.log(`${report.package} ${report.version}: ${JSON.stringify(report.totals)}`);
 		if (report.totals.asked === 0) process.exitCode = 3;
@@ -101,5 +124,6 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToP
 	} catch (error) {
 		console.error(error.message);
 		process.exitCode = 2;
+		if (stopping) process.exit(130);
 	}
 }

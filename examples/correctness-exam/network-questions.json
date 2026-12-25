@@ -4,8 +4,7 @@
 	"questions": [
 		{
 			"id": "no-way-out", "tool": "outside_reachable", "arguments": {},
-			"read": { "from": "structured", "path": ["reachable"] }, "expected": false, "tolerance": { "kind": "exact" },
-			"rule": "a container started with --network none has no route out",
+			"read": { "from": "structured", "path": ["reachable"] }, "expected": false, "tolerance": { "kind": "exact" }, "rule": "a container started with --network none has no route out",
 			"sources": ["Docker documentation, none network driver", "the same image with a network answers true"]
 		}
 	]
