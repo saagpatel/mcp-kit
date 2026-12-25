@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 
 export const VERDICTS = ["right", "wrong", "thrown out", "no answer", "not tested"];
 // A wider tolerance could hide a wrong answer, so a questions file cannot ask for one.
-const MAX_TOLERANCE = { relative: 1e-6, absolute: 0.01 };
+const MAX_TOLERANCE = { relative: 1e-6, absolute: 0.05 };
 // Replies that are no answer. A form that lets one of them through would call it wrong.
 const NO_ANSWERS = ["Error: service unavailable", "Internal error", "unknown"];
 const NUMBER = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;

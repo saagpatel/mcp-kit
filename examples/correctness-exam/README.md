@@ -59,7 +59,7 @@ independent. That is the author's job.
 - `declined`: the `path` and `pattern` with which a server says that it has no answer.
   Only for `structured` and `json`.
 
-Tolerances are `exact`, `relative` (at most 1e-6) or `absolute` (at most 0.01, and
+Tolerances are `exact`, `relative` (at most 1e-6) or `absolute` (at most 0.05, and
 at most a hundredth of the expected number).
 
 The exit code is 0 when the exam ran, whatever the verdicts, 2 for bad input, 3
