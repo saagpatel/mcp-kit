@@ -152,6 +152,25 @@ jobs:
           name: dist-npm
           path: dist-npm/
 
+      # npm reads publishConfig from the tarball before it asks for the publish credential,
+      # and it could name another registry or proxy. So read the package as data first.
+      - name: Require this package, this version and no publish settings of its own
+        env:
+          FILE: dist-npm/saagar-mcp-kit-${{ needs.build.outputs.version }}.tgz
+          TAG: ${{ github.ref_name }}
+        run: |
+          tar -tzf "$FILE" > "$RUNNER_TEMP/files"
+          # Only the published folders and files, no detours in a path, and one manifest.
+          other="$(grep -vE '^package/((bin|lib)/.+|CHANGELOG\.md|LICENSE|README\.md|package\.json)$' "$RUNNER_TEMP/files" || true)"
+          detours="$(grep -E '//|/\.\.?/' "$RUNNER_TEMP/files" || true)"
+          test -z "$other$detours" || { echo "::error::unexpected files in the package"; exit 1; }
+          test "$(grep -cx 'package/package.json' "$RUNNER_TEMP/files")" -eq 1
+          tar -xzOf "$FILE" package/package.json | node -e '
+            const pkg = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+            const ok = pkg.name === "saagar-mcp-kit" && `v${pkg.version}` === process.env.TAG
+              && !Object.hasOwn(pkg, "publishConfig");
+            if (!ok) { console.error("::error::unexpected name, version or publishConfig"); process.exit(1); }'
+
       - name: Publish the exact attested tarball
         env:
           VERSION: ${{ needs.build.outputs.version }}
