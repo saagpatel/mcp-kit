@@ -36,8 +36,9 @@ that second step, a machine that is offline would pass too.
 | not tested | The server did not get ready, or its tool list lacks the tool. | no |
 
 The first reply to a call counts. What a server writes after it, or a crash after it, isn't
-judged. A line that is not JSON, or a reply with another id, makes it "no answer" when it
-comes before the answer.
+judged. A line that is not JSON, or a reply with an id that was never used, makes it "no
+answer" when it comes before the answer. A late reply to a call that already timed out is
+ignored.
 
 A wrong verdict is a reason to check by hand. It is not proof of a fault: the
 question can be wrong too.
@@ -61,8 +62,8 @@ independent. That is the author's job.
   is the answer. Text answers need one: prose or half a date is "no answer", not "wrong".
   A pattern that would take "Error: service unavailable" for an answer is refused, and so
   is one that finds the expected answer inside an error, such as "Error 14: service
-  unavailable". The runner tries a few such texts. It cannot try them all, so keep a
-  pattern as narrow as the documented reply.
+  unavailable". The check tries a few made-up error texts. A loose rule can still pass, so
+  keep patterns narrow. A pattern with many nested repeats can make the check slow.
 - `all` takes every group of every match. It needs `whole`, the form of the whole reply.
   `pattern` must match every item that `whole` allows. An item that it misses would be
   left out without a word, and the answer could count as wrong.

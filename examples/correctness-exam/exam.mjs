@@ -10,7 +10,7 @@ const SOURCE_ABOVE = 0.01;
 const NO_ANSWERS = ["Error: service unavailable", "Internal error", "unknown"];
 /**
  * Error texts that hold the expected answer by chance. A form that takes one of them
- * would call an error right. `tail` is the plain text that the form ends with, like " km".
+ * would call an error right. `tail` is the plain text that the form ends with, like " km."
  */
 const errorsAround = (answer, tail) => [
 	`Error ${answer}: service unavailable`, `Error: ${answer} is not supported`, `Error: cannot use ${answer}`,
@@ -72,7 +72,7 @@ function validateRead(read, expected, where) {
 			: read.pattern !== undefined ? isText(expected) && expected === expected.trim() : read.from !== "text";
 	if (!possible) throw new Error(`${where}: read can never give the expected kind of answer`);
 	if (read.pattern === undefined) return;
-	const tail = /\)([\w %/]+)\$$/.exec(read.all ? read.whole : read.pattern)?.[1] ?? "";
+	const tail = (/\)((?:[^\\()[\]{}|?*+.^$]|\\[^\w\s])+)\$$/u.exec(read.all ? read.whole : read.pattern)?.[1] ?? "").replace(/\\(.)/gu, "$1");
 	const answers = [expected].flat(Infinity).flatMap((part) => typeof part === "number" ? [String(part), ...[1, 2, 3].map((digits) => part.toFixed(digits))] : [String(part)]);
 	const loose = [...NO_ANSWERS, ...answers.flatMap((answer) => errorsAround(answer, tail))].find((text) => givesAnswer(text, read, expected));
 	if (loose !== undefined) throw new Error(`${where}: the pattern would take "${loose}" for an answer`);

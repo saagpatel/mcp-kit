@@ -166,7 +166,7 @@ test("validateQuestions refuses questions that could not be judged fairly", () =
 		[{ expected: "a", read: { from: "text", pattern: "^(.+)$" } }, /service unavailable/], [{ expected: "a", read: { ...LEAP.read, pattern: "^(\\w+)$" } }, /"unknown"/],
 		[{ expected: [["a"]], read: { from: "text", pattern: "(a)", all: true, whole: "^[^]*$" } }, /service unavailable/],
 		// These find the expected answer inside an error text.
-		...["^.*?(\\d+).*$", "^\\D*(\\d+)$", "^(\\d+).*$", "^\\D*(\\d+) km$", "^.*?(\\d+\\.\\d\\d).*$"].map((pattern) => [{ expected: 14, read: { from: "text", as: "number", pattern } }, /would take "[^"]*14/]),
+		...["^.*?(\\d+).*$", "^\\D*(\\d+)$", "^(\\d+).*$", "^\\D*(\\d+) km$", "^\\D*(\\d+)\\.$", "^\\D*(\\d+) km\\.$", "^\\D*(\\d+) °C$", "^.*?(\\d+\\.\\d\\d).*$"].map((pattern) => [{ expected: 14, read: { from: "text", as: "number", pattern } }, /would take "[^"]*14/]),
 		[{ expected: "2024-02-29", read: { from: "text", pattern: "^[^]*?(\\d{4}-\\d\\d-\\d\\d)[^]*$" } }, /would take "Error 2024-02-29/],
 		[{ expected: [["a", "1"]], read: { from: "text", pattern: "(\\w)@(\\d)", all: true, whole: "^\\D*\\d.*$" } }, /would take "Error 1/],
 		[{ expected: 14, read: { from: "text" } }, /never give/], [{ expected: "14", read: { from: "text", pattern: "^(.*)$", as: "number" } }, /never give/],
