@@ -167,7 +167,7 @@ test("validateQuestions refuses questions that could not be judged fairly", () =
 		[{ expected: 14, read: { from: "text" } }, /never give/], [{ expected: "14", read: { from: "text", pattern: "^(.*)$", as: "number" } }, /never give/],
 		[{ expected: 14, read: { from: "text", pattern: "(\\d+)", all: true, whole: "^.*$" } }, /never give/], [{ expected: "a", read: { from: "text", pattern: "^a$" } }, /needs a group/],
 		[{ expected: 14, read: { from: "text", pattern: "(\\d+)", as: "number" } }, /whole text/],
-		[{ expected: 0.005, tolerance: { kind: "absolute", value: 0.01 } }, /too wide/], [{ expected: 2 ** 53 + 2 }, /compared exactly/],
+		[{ expected: 0.005, tolerance: { kind: "absolute", value: 0.01 } }, /too wide/], [{ expected: 100, tolerance: { kind: "absolute", value: 0.06 } }, /tolerance must be/], [{ expected: 2 ** 53 + 2 }, /compared exactly/],
 		[{ arguments: undefined }, /arguments are required/], [{ id: "" }, /present and unique/],
 	]) assert.throws(() => validateQuestions(fileWith(change)), message, JSON.stringify(change));
 	for (const [file, message] of [
@@ -260,7 +260,7 @@ test("with an image, every question gets its own container, and each is removed"
 	assert.equal(log().some((call) => call[0] === "run"), false);
 });
 
-test("stopping the runner ends a server that was started directly", async (t) => {
+for (const signals of [1, 2]) test(`stop signal ${signals} ends a server that was started directly`, async (t) => {
 	const dir = mkdtempSync(join(tmpdir(), "mcp-kit-exam-"));
 	t.after(() => rmSync(dir, { recursive: true, force: true }));
 	const questions = join(dir, "hang.json");
@@ -269,6 +269,7 @@ test("stopping the runner ends a server that was started directly", async (t) =>
 	const server = `
 		require("node:fs").appendFileSync(${JSON.stringify(join(dir, "pids"))}, process.pid + "\\n");
 		setInterval(() => {}, 1000);
+		process.on("SIGTERM", () => require("node:fs").writeFileSync(${JSON.stringify(join(dir, "asked-to-stop"))}, ""));
 		require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => {
 			const { id, method } = JSON.parse(line);
 			const result = { initialize: { serverInfo: { name: "s" } }, "tools/list": { tools: [{ name: "hang" }] } }[method];
@@ -279,7 +280,12 @@ test("stopping the runner ends a server that was started directly", async (t) =>
 	const code = new Promise((resolve) => child.once("exit", resolve));
 	while (!existsSync(join(dir, "asked"))) await delay(20);
 	child.kill("SIGINT");
+	if (signals === 2) {
+		while (!existsSync(join(dir, "asked-to-stop"))) await delay(5);
+		child.kill("SIGINT");
+	}
 	assert.equal(await code, 130);
+	await delay(50);
 	const pids = readFileSync(join(dir, "pids"), "utf8").trim().split("\n");
 	assert.equal(pids.length, 1);
 	assert.throws(() => process.kill(Number(pids[0]), 0), { code: "ESRCH" });

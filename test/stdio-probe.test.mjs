@@ -134,5 +134,15 @@ test("aborting ends the probe, before or after the start", async () => {
 	const signal = AbortSignal.timeout(100);
 	const expect = { signal, timeoutMs: 20_000 };
 	await assert.rejects(probeStdioServer(process.execPath, ["-e", "setInterval(() => {}, 1000)"], expect), /probe aborted/);
-	await assert.rejects(probeStdioServer(process.execPath, [FIXTURE], expect), /probe aborted/);
+	// Neither an aborted signal nor a wrong value may start a server at all.
+	const dir = mkdtempSync(join(tmpdir(), "mcp-kit-stdio-"));
+	const started = join(dir, "started");
+	const server = ["-e", `require("node:fs").writeFileSync(${JSON.stringify(started)}, "")`];
+	await assert.rejects(probeStdioServer(process.execPath, server, expect), /probe aborted/);
+	for (const wrong of [null, {}, true, new AbortController()]) {
+		await assert.rejects(probeStdioServer(process.execPath, server, { signal: wrong }), /must be an AbortSignal/);
+	}
+	await delay(200);
+	assert.equal(existsSync(started), false);
+	rmSync(dir, { recursive: true });
 });
