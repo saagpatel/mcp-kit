@@ -130,8 +130,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          sparse-checkout: .node-version
-          sparse-checkout-cone-mode: false
 
       - name: Set up Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -151,6 +149,16 @@ jobs:
         with:
           name: dist-npm
           path: dist-npm/
+
+      # npm reads publishConfig from the tarball before it asks for the publish credential,
+      # and it could name another registry or proxy. This package has no build step, so the
+      # tag's own files have to pack to the very same bytes. No package script runs here.
+      - name: Require the tarball to be exactly what this tag packs to
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP"
+          cmp "$RUNNER_TEMP/saagar-mcp-kit-$VERSION.tgz" "dist-npm/saagar-mcp-kit-$VERSION.tgz"
 
       - name: Publish the exact attested tarball
         env:
