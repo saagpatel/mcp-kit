@@ -31,7 +31,7 @@ that second step, a machine that is offline would pass too.
 |---|---|---|
 | right | The answer matches within the stated tolerance. | yes |
 | wrong | The server gave an answer in exactly the known form, with another value. | yes |
-| no answer | The server started but reported an error, stopped, took too long, or replied in another form than the known one: blank, prose, cut off, or text where a number belongs. | yes |
+| no answer | The server started but reported an error, stopped, took too long, or replied in another form than the known one: blank, prose, cut off, or text where a number belongs. Also when it sent a second reply, wrote something else or stopped right after its answer. | yes |
 | thrown out | The server's own rule is fair, or the question is unclear. It is never sent. | no |
 | not tested | The server did not get ready, or its tool list lacks the tool. | no |
 

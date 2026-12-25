@@ -4,6 +4,7 @@
 
 - `probeStdioServer` accepts `collectCallOutcomes: true`. It keeps the raw reply
   of a tool call that reports an error, and does not stop at the first failure.
+  A second reply, other output or a crash right after the last answer is an error.
 - `probeStdioServer` accepts an `AbortSignal` as `signal`. Aborting ends the server
   process. A server also ends when the probing process exits early,
   but not when a signal kills it directly.

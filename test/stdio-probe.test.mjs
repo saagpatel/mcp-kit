@@ -99,7 +99,7 @@ test("collectCallOutcomes keeps the raw reply of a failed call and goes on", asy
 			const { id, method, params } = JSON.parse(line);
 			if (id === undefined) continue;
 			const call = { ok: { result: { content: [] } }, tool: { result: { isError: true, content: [] } }, rpc: { error: { code: 1, message: "no" } } };
-			const reply = method === "initialize" ? { result: { serverInfo: { name: "s" } } } : method === "tools/list" ? { result: { tools: [] } } : call[params.name];
+			const reply = method === "initialize" ? { result: { serverInfo: { name: "s" } } } : method === "tools/list" ? { result: { tools: [] } } : method === "ping" ? { result: {} } : call[params.name];
 			process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id, ...reply }) + "\\n");
 		} });`;
 	const { callOutcomes, callResults } = await probeStdioServer(process.execPath, ["-e", server], {
@@ -145,4 +145,29 @@ test("aborting ends the probe, before or after the start", async () => {
 	await delay(200);
 	assert.equal(existsSync(started), false);
 	rmSync(dir, { recursive: true });
+});
+
+test("what a server does right after its answer counts, unless it only ignores the ping", async () => {
+	const outcome = async (after) => {
+		const server = `
+			const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\\n");
+			require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => {
+				const { id, method } = JSON.parse(line);
+				if (method === "initialize") send({ id, result: { serverInfo: { name: "s" } } });
+				else if (method === "tools/list") send({ id, result: { tools: [] } });
+				else if (method === "tools/call") { send({ id, result: { content: [14] } }); ${after} }
+				else if (method === "ping" && ${!after.includes("mute")}) send({ id, error: { code: -32601, message: "unknown" } });
+			});`;
+		const expect = { collectCallOutcomes: true, timeoutMs: 5000, calls: [{ name: "a" }] };
+		return (await probeStdioServer(process.execPath, ["-e", server], expect)).callOutcomes[0];
+	};
+	for (const fine of ["", "/* mute */", 'send({ method: "notifications/message" });']) {
+		assert.deepEqual(await outcome(fine), { result: { content: [14] } }, fine);
+	}
+	for (const [after, message] of [
+		["send({ id, result: { content: [15] } });", /after the answer: .*(second reply|id mismatch)/],
+		["setImmediate(() => send({ id, result: { content: [15] } }));", /after the answer: .*(second reply|id mismatch)/],
+		['console.log("junk");', /after the answer: .*malformed JSON/],
+		["setImmediate(() => process.exit(1));", /after the answer: .*(exited early|write failed)/],
+	]) assert.match((await outcome(after)).error?.message ?? "no error", message, after);
 });
