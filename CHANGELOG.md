@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.1
+
+- Verification without an independent publisher key fails closed. This began in
+  0.2.0, which is already on npm. Callers must pass `--trusted-pub` or
+  `trustedPubPath`.
+- No code change from 0.2.0. This is the first release published from GitHub
+  with npm trusted publishing and provenance.
+
 ## 0.2.0
 
 - **Breaking for callers that verified without a pin.** Supply an independently
