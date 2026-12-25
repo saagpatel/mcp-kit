@@ -8,6 +8,14 @@ const MAX_TOLERANCE = { relative: 1e-6, absolute: 0.05 };
 const SOURCE_ABOVE = 0.01;
 // Replies that are no answer. A form that lets one of them through would call it wrong.
 const NO_ANSWERS = ["Error: service unavailable", "Internal error", "unknown"];
+/**
+ * Error texts that hold the expected answer by chance. A form that takes one of them
+ * would call an error right. `tail` is the plain text that the form ends with, like " km".
+ */
+const errorsAround = (answer, tail) => [
+	`Error ${answer}: service unavailable`, `Error: ${answer} is not supported`, `Error: cannot use ${answer}`,
+	`Error: no result after ${answer}${tail}`, `${answer} errors, no result`, `unknown ${answer}`,
+];
 const NUMBER = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;
 
 const isText = (value) => typeof value === "string" && value.trim() !== "";
@@ -64,7 +72,9 @@ function validateRead(read, expected, where) {
 			: read.pattern !== undefined ? isText(expected) && expected === expected.trim() : read.from !== "text";
 	if (!possible) throw new Error(`${where}: read can never give the expected kind of answer`);
 	const form = read.all ? read.whole : read.pattern;
-	const loose = form && NO_ANSWERS.find((text) => new RegExp(form, "u").exec(text)?.[0].length === text.length);
+	const tail = /\)([\w %/]+)\$$/.exec(form ?? "")?.[1] ?? "";
+	const answers = [expected].flat(Infinity).flatMap((part) => typeof part === "number" ? [String(part), ...[1, 2, 3].map((digits) => part.toFixed(digits))] : [String(part)]);
+	const loose = form && [...NO_ANSWERS, ...answers.flatMap((answer) => errorsAround(answer, tail))].find((text) => new RegExp(form, "u").exec(text)?.[0].length === text.length);
 	if (loose) throw new Error(`${where}: the pattern would take "${loose}" for an answer`);
 }
 

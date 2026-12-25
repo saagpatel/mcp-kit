@@ -51,7 +51,10 @@ independent. That is the author's job.
 
 - `pattern` is the known form of a text answer, spanning the whole text. Its first group
   is the answer. Text answers need one: prose or half a date is "no answer", not "wrong".
-  A pattern that would take "Error: service unavailable" for an answer is refused.
+  A pattern that would take "Error: service unavailable" for an answer is refused, and so
+  is one that finds the expected answer inside an error, such as "Error 14: service
+  unavailable". The runner tries a few such texts. It cannot try them all, so keep a
+  pattern as narrow as the documented reply.
 - `all` takes every group of every match. It needs `whole`, the form of the whole reply.
   `pattern` must match every item that `whole` allows. An item that it misses would be
   left out without a word, and the answer could count as wrong.

@@ -164,6 +164,10 @@ test("validateQuestions refuses questions that could not be judged fairly", () =
 		[{ expected: 14, read: { from: "text", as: "number", declined: { path: ["a"], pattern: "b" } } }, /declined needs structured/],
 		[{ expected: "a", read: { from: "text", pattern: "^(.+)$" } }, /service unavailable/], [{ expected: "a", read: { ...LEAP.read, pattern: "^(\\w+)$" } }, /"unknown"/],
 		[{ expected: [["a"]], read: { from: "text", pattern: "(a)", all: true, whole: "^[^]*$" } }, /service unavailable/],
+		// These find the expected answer inside an error text.
+		...["^.*?(\\d+).*$", "^\\D*(\\d+)$", "^(\\d+).*$", "^\\D*(\\d+) km$", "^.*?(\\d+\\.\\d\\d).*$"].map((pattern) => [{ expected: 14, read: { from: "text", as: "number", pattern } }, /would take "[^"]*14/]),
+		[{ expected: "2024-02-29", read: { from: "text", pattern: "^[^]*?(\\d{4}-\\d\\d-\\d\\d)[^]*$" } }, /would take "Error 2024-02-29/],
+		[{ expected: [["a", "1"]], read: { from: "text", pattern: "(\\w)@(\\d)", all: true, whole: "^\\D*\\d.*$" } }, /would take "Error 1/],
 		[{ expected: 14, read: { from: "text" } }, /never give/], [{ expected: "14", read: { from: "text", pattern: "^(.*)$", as: "number" } }, /never give/],
 		[{ expected: 14, read: { from: "text", pattern: "(\\d+)", all: true, whole: "^.*$" } }, /never give/], [{ expected: "a", read: { from: "text", pattern: "^a$" } }, /needs a group/],
 		[{ expected: 14, read: { from: "text", pattern: "(\\d+)", as: "number" } }, /whole text/],
@@ -175,6 +179,8 @@ test("validateQuestions refuses questions that could not be judged fairly", () =
 		[fileWith({ id: "a" }, { id: "a" }), /unique/], [{ ...fileWith({}), questions: [] }, /non-empty/], [{ ...fileWith({}), version: "" }, /version is required/],
 	]) assert.throws(() => validateQuestions(file), message);
 	validateQuestions(load("network-questions.json"));
+	validateQuestions(fileWith({ expected: 14, read: { from: "text", as: "number", pattern: "^(?:about )?(\\d+) km$" } }));
+	validateQuestions(fileWith({ expected: "Invalid", read: { from: "text", pattern: "^(Valid|Invalid)(?:: .+)?$" } }));
 	for (const tolerance of [{ value: 0.05, source: "README: one decimal" }, { value: 0.01 }]) {
 		validateQuestions(fileWith({ expected: 100, tolerance: { kind: "absolute", ...tolerance } }));
 	}
