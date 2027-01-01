@@ -6,13 +6,17 @@ Ed25519 manifest signing, HTTP and stdio protocol probes, server.json version
 parity, Worker CORS helpers, and a wrangler smoke harness.
 
 Zero runtime dependencies. Node >= 22. To test a fresh clone, see **Testing**.
-To use this checkout in a consumer project, install it as a **devDependency**
-from that project (assuming the clone is at `../mcp-kit`). The npm registry's
-0.1.0 release lacks the pinned verifier used below. Signing, probes, parity,
-and smoke are development tools. Bundle the Worker helpers with your Worker.
+
+**Status: supporting.** This project gets security fixes, and changes only when
+one of the servers that use it needs them. `worker-shell` is kept for
+compatibility; no user of it is known.
+
+Install it as a **devDependency** of the server that uses it. Signing, probes,
+parity, and smoke are development tools. Bundle the Worker helpers with your
+Worker.
 
 ```sh
-npm install --save-dev ../mcp-kit
+npm install --save-dev saagar-mcp-kit
 ```
 
 ## What's inside
@@ -107,7 +111,8 @@ Only the process that you start is ended. A server behind a shell gets its input
 closed, which ends an ordinary one. One that ignores that can stay, so start a server
 directly, or with `exec node server.mjs` in the shell.
 
-Set `collectCallOutcomes: true` to keep going after a failed call. The result
+In this repository, not yet in the 0.2.0 release on npm:
+set `collectCallOutcomes: true` to keep going after a failed call. The result
 then has `callOutcomes`, one `{ result }` or `{ error }` per call.
 [`examples/correctness-exam`](examples/correctness-exam/README.md) uses it to
 compare a server's answers with known ones.
@@ -154,15 +159,9 @@ and tears down.
 
 Three-step wiring (portfolio-mcp shown; operant-mcp is identical in shape):
 
-1. Run `npm install --save-dev ../mcp-kit` locally and commit the consumer's
-   `package.json` and `package-lock.json`. On a clean CI runner, run these
-   commands from the consumer checkout to provision the same relative path
-   with a kit commit that includes the pinned verifier:
-   ```sh
-   git clone --no-checkout https://github.com/saagpatel/mcp-kit.git ../mcp-kit
-   git -C ../mcp-kit checkout --detach 61051c941f8d7d8cd67194e73e008a20117ddf44
-   npm ci
-   ```
+1. Run `npm install --save-dev --save-exact saagar-mcp-kit` and commit the
+   consumer's `package.json` and `package-lock.json`. A clean CI runner then
+   needs only `npm ci`.
 2. Replace scripts in `package.json`:
    ```json
    "sign": "mcp-kit-sign sign --manifest=../portfolio-index/.well-known/mcp.json",
